@@ -24,6 +24,8 @@ const (
 	flagYes         = "Yes"        // Shared value for all boolean flag columns (Sealed, Exportable).
 	conditionHeader = "Condition"  // Header of the conditional-deployment column in the modules/resources tables.
 	batchSizeHeader = "Batch Size" // Header of the @batchSize column in the modules/resources tables.
+
+	usageParamsIndent = 2 // Nesting level of the parameters inside the module block of the usage example.
 )
 
 // String returns the string representation of the HeaderType.
@@ -725,9 +727,7 @@ func generateVariablesSection(template *types.Template, showAllDecorators bool) 
 // generateUsageSection generates the usage section for the Bicep module.
 // It takes a pointer to a types.Template object as input and returns a string containing the generated usage section.
 // The usage section includes a basic example of how to use the Bicep module, including both required and optional parameters.
-// The default values for the optional parameters are also included in the example.
-// Note: The default values may contain function calls or references enclosed in square brackets.
-// The function returns an error if there is any issue with marshaling the default values.
+// The default values of the optional parameters are rendered in Bicep syntax (see toBicepLiteral).
 func generateUsageSection(template *types.Template) (string, error) {
 	var builder strings.Builder
 
@@ -752,28 +752,11 @@ func generateUsageSection(template *types.Template) (string, error) {
 		if parameter.IsRequired() {
 			continue
 		}
-		jsonValue, err := json.MarshalIndent(parameter.DefaultValue, "    ", "  ")
-		if err != nil {
-			return "", fmt.Errorf("failed to marshal default value: %w", err)
-		}
-		defaultValue := string(jsonValue)
-
-		// Remove quotes from keys.
-		re := regexp.MustCompile(`"(\w+)":`)
-		defaultValue = re.ReplaceAllString(defaultValue, "$1:")
-
-		// Replace double quotes with single quotes.
-		defaultValue = strings.ReplaceAll(defaultValue, "\"", "'")
-
-		// Remove commas.
-		defaultValue = strings.ReplaceAll(defaultValue, ",", "")
-
-		builder.WriteString(fmt.Sprintf("    %s: %s\n", parameter.Name, defaultValue))
+		builder.WriteString(fmt.Sprintf("    %s: %s\n", parameter.Name, toBicepLiteral(parameter.DefaultValue, usageParamsIndent)))
 	}
 	builder.WriteString("  }\n")
 	builder.WriteString("}\n")
 	builder.WriteString("```\n")
-	builder.WriteString("\n> Note: In the default values, strings enclosed in square brackets (e.g. '[resourceGroup().location]' or '[__bicep.function_name(args...)']) represent function calls or references.\n") //nolint:lll // Ignore long line length.
 
 	return builder.String(), nil
 }
