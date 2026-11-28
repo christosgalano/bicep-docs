@@ -74,6 +74,34 @@ jobs:
         if: github.event_name == 'pull_request'
         run: task benchmark
 
+  action:
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 'go.mod'
+
+      - name: Build bicep-docs
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          go build -o "$RUNNER_TEMP/bin/bicep-docs" ./cmd/bicep-docs
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Install Bicep
+        run: az bicep install
+
+      - name: Run action
+        uses: ./
+        with:
+          install: false
+          input: examples/directory/bicep
+          check: true
+
   # update-readme:
   #   runs-on: ubuntu-latest
   #   if: github.ref == 'refs/heads/main'
