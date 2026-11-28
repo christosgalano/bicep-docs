@@ -124,6 +124,8 @@ The markers are:
 
 Each marker must appear exactly once, alone on its own line, and `BEGIN` must come before `END`. Malformed markers (a missing, duplicated or misordered marker) are reported as an error and the file is left untouched.
 
+If marker text appears but not alone on its own line (for example inside a sentence), `auto` and `inject` mode error instead of replacing the file.
+
 The generated content follows the line endings of the existing file, so a file with CRLF line endings stays CRLF (and `--check` works on Windows checkouts).
 
 In `inject` mode, if the file has no markers, a marked block containing the documentation is appended to the end of the file. If the file does not exist, it is created with the marked block.
@@ -151,7 +153,9 @@ When the input is a directory, `--pattern` selects the Bicep files to document. 
 
 - Only files with the `.bicep` extension are matched, and hidden directories (starting with a `.`) are skipped
 - Each match gets a Markdown file next to it: `README.md` only for `main.bicep`, and `<stem>.md` for every other match (e.g. `storage.module.bicep` produces `storage.module.md`)
-- If two matches would write the same output file (compared case-insensitively), an error is returned
+- If two matches would write the same output file (compared case-insensitively), an error is returned. For example, a match named `readme.bicep` (in any case) is rejected because its output would collide with `README.md`
+- If no file matches, a warning is printed; with `--check` this is an error (exit code `1`)
+- Without a config file, the title of a template without a `metadata name` is relative to the input directory. Add a `metadata name` to your templates for stable titles that do not depend on where the command is run
 - Providing `--pattern` together with a file input is an error
 
 ```bash
@@ -375,9 +379,10 @@ The tool documents deployment-behavior constructs on resources and modules:
 - The modules table likewise gets a "Batch Size" column when a module uses `@batchSize`
 - Types of Microsoft Graph resources (`Microsoft.Graph/...`) link to the Microsoft Graph Bicep reference
 - The extensions section lists every extension declared in the template with its alias, provider and version
-- Types and functions imported from other Bicep files are documented with a "Source" column showing the file they come from. The column is shown only when at least one item is imported, and the compiler-generated namespace prefix (e.g. `_1.`) is stripped from imported names
+- Types and functions imported from other Bicep files are documented with a "Source" column showing the file they come from. The column is shown only when at least one item is imported
+- The compiler-generated namespace prefix of imported names (e.g. `_1.`) is stripped only when the resulting name is unique (otherwise the compiler name, e.g. `_1.sizeT`, is kept)
 - Resource-derived types are rendered in Bicep syntax, e.g. `resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties`
-- The usage section emits valid Bicep syntax: default values are rendered as Bicep literals and expressions, so the former note about bracket-enclosed strings is no longer needed
+- The usage section renders default values in Bicep syntax where the ARM expression can be converted safely. Expressions that use ARM-only functions (such as `if`, `equals`, `not` or `and`) or that contain escaped string literals cannot be converted safely and are shown as `'[...]'` (adjust them manually if needed)
 - If the Bicep build fails, every reported error diagnostic is shown, not only the first one
 
 ### Folder structure
@@ -416,16 +421,27 @@ Documentation can drift from the templates over time. Use `--check` in CI to fai
     check: true
 ```
 
-| Input          | Description                                                                          | Default        |
-| -------------- | ------------------------------------------------------------------------------------ | -------------- |
-| `version`      | bicep-docs release tag to install (e.g. `v1.9.0`), or `latest`                        | `latest`       |
-| `input`        | Bicep file or directory to document                                                  | `.`            |
-| `args`         | Extra arguments passed to bicep-docs                                                 | `''`           |
-| `check`        | When `true`, pass `--check` so the step fails if the documentation is out of date    | `false`        |
-| `install`      | When `false`, skip the download and use the bicep-docs already available on `PATH`   | `true`         |
-| `github-token` | Token used to download the release (avoids API rate limits)                          | `github.token` |
+| Input          | Description                                                                                                                                                                                  | Default        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `version`      | bicep-docs release tag to install (e.g. `v1.9.0`), or `latest`. When empty, the version matching the action ref is used if it is a release tag (e.g. `@v1.9.0`), otherwise `latest`        | `''`           |
+| `input`        | Bicep file or directory to document. When empty, `--input` is omitted so a `.bicep-docs.yaml`/`.bicep-docs.yml` in the working directory is respected; without one, `.` is used             | `''`           |
+| `pattern`      | Basename glob selecting the files to document for a directory input (passed as `--pattern`)                                                                                                  | `''`           |
+| `args`         | Extra arguments passed to bicep-docs, split on whitespace. Quotes are not interpreted and globs are not expanded: write `--pattern *.module.bicep`, without quotes                          | `''`           |
+| `check`        | When `true`, pass `--check` so the step fails if the documentation is out of date                                                                                                            | `false`        |
+| `install`      | When `false`, skip the download and use the bicep-docs already available on `PATH`                                                                                                           | `true`         |
+| `github-token` | Token used to download the release (avoids API rate limits)                                                                                                                                  | `github.token` |
 
-The action installs bicep-docs from the GitHub releases (this requires the GitHub CLI, `gh`, which is available on GitHub-hosted runners). If neither `bicep` nor `az` is on `PATH`, the action reports an error; if only `az` is found, it runs `az bicep install`.
+The action installs bicep-docs from the GitHub releases (this requires the GitHub CLI, `gh`, which is available on GitHub-hosted runners) and verifies the downloaded archive against the release's `bicep-docs_checksums.txt`. If neither `bicep` nor `az` is on `PATH`, the action reports an error; if only `az` is found, it runs `az bicep install`.
+
+To document several file kinds in a directory, use the `pattern` input:
+
+```yaml
+- uses: christosgalano/bicep-docs@v1.9.0
+  with:
+    input: ./bicep
+    pattern: '*.module.bicep'
+    check: true
+```
 
 ### pre-commit hook
 
@@ -437,7 +453,17 @@ repos:
       - id: bicep-docs
 ```
 
-The hook runs `bicep-docs --input .` whenever a `.bicep` file changes, so it updates the documentation (a commit that changes it is stopped so you can stage the result). It builds bicep-docs with Go, so Go must be installed; add `args` to override the default arguments, for example `args: [--input, ./bicep, --check]`.
+The hook runs `bicep-docs --input .` whenever a `.bicep` file changes, so it updates the documentation (a commit that changes it is stopped so you can stage the result). pre-commit builds bicep-docs itself (the hook uses `language: golang`, for which pre-commit bootstraps Go), but the Bicep CLI or the Azure CLI must still be on `PATH`.
+
+Add `args` to override the default arguments, for example `args: [--input, ./bicep, --check]`.
+
+The default `--input .` takes precedence over the `input` of a config file. In a repository that uses a `.bicep-docs.yaml`, set `args: []` so the config file's settings are used:
+
+```yaml
+hooks:
+  - id: bicep-docs
+    args: []
+```
 
 ## bicep-docs vs bicep docs generate
 
