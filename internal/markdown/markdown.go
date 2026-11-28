@@ -818,12 +818,23 @@ func readFileContent(filename string) (string, error) {
 	return string(bytes), nil
 }
 
+// isResourceDerivedType reports whether the type string is a resource-derived type in Bicep syntax.
+func isResourceDerivedType(t string) bool {
+	return strings.HasPrefix(t, "resourceInput<") || strings.HasPrefix(t, "resourceOutput<")
+}
+
 // extractType extracts the type from a type string.
 // If the type is a user defined data type, it returns the name of it
 // (without the compiler namespace of wildcard-imported types, e.g. "_1.sizeT" becomes "sizeT").
 // If the type is array and items are provided, it returns the proper array type notation.
 // Secure ARM types encode the security flag in the display string itself.
+// Resource-derived types (resourceInput<'...'>.path | resourceOutput<'...'>.path) are rendered as inline code,
+// so that characters such as "<" and "*" are not interpreted as markdown.
 func extractType(t string, items *types.Items) string {
+	if isResourceDerivedType(t) {
+		return "`" + t + "`"
+	}
+
 	switch strings.ToLower(t) {
 	case "securestring":
 		return "string (secure)"
@@ -841,6 +852,9 @@ func extractType(t string, items *types.Items) string {
 	if t == "array" && items != nil {
 		// Handle items with type
 		if items.Type != nil {
+			if isResourceDerivedType(*items.Type) {
+				return "`" + *items.Type + "[]`"
+			}
 			return *items.Type + "[]"
 		}
 

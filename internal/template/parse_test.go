@@ -490,6 +490,42 @@ func TestParseTemplates(t *testing.T) {
 		},
 	}
 
+	const stg = "Microsoft.Storage/storageAccounts@2023-05-01"
+	derivedTemplate := &types.Template{
+		FileName: "testdata/derived.bicep",
+		Resources: []types.Resource{
+			{
+				SymbolicName: "stg",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-05-01",
+				Existing:     true,
+				Description:  "The existing storage account.",
+			},
+		},
+		Parameters: []types.Parameter{
+			{Name: "accountProps", Type: "resourceInput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
+			{Name: "derived", Type: "#/definitions/derivedT", Metadata: &types.Metadata{Description: strPtr("A type reference.")}},
+			{
+				Name: "ipRules", Type: "array", Metadata: &types.Metadata{Description: strPtr("IP rules.")},
+				Items: &types.Items{Type: strPtr("resourceInput<'" + stg + "'>.properties.networkAcls.ipRules[*]")},
+			},
+			{
+				Name: "networkAcls", Type: "resourceInput<'" + stg + "'>.properties.networkAcls", Nullable: true,
+				Metadata: &types.Metadata{Description: strPtr("Optional network ACLs.")},
+			},
+			{Name: "skuName", Type: "resourceInput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
+			{Name: "tagValue", Type: "resourceInput<'" + stg + "'>.tags.*", Metadata: &types.Metadata{Description: strPtr("A tag value.")}},
+		},
+		Outputs: []types.Output{
+			{Name: "properties", Type: "resourceOutput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
+			{Name: "skuNameOut", Type: "resourceOutput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("derived-test"),
+			Description: strPtr("Template that exercises resource-derived types."),
+		},
+	}
+
 	type args struct {
 		bicepFile string
 		armFile   string
@@ -597,6 +633,15 @@ func TestParseTemplates(t *testing.T) {
 				armFile:   "testdata/imports.json",
 			},
 			want:    importsTemplate,
+			wantErr: false,
+		},
+		{
+			name: "derived_template",
+			args: args{
+				bicepFile: "testdata/derived.bicep",
+				armFile:   "testdata/derived.json",
+			},
+			want:    derivedTemplate,
 			wantErr: false,
 		},
 		{
@@ -1410,6 +1455,10 @@ func compareParameters(t *testing.T, got, want []types.Parameter) {
 		}
 		if got[i].Type != want[i].Type {
 			t.Errorf("Parameter[%d].Type = %v, want %v", i, got[i].Type, want[i].Type)
+		}
+
+		if want[i].Items != nil && (got[i].Items == nil || !reflect.DeepEqual(got[i].Items.Type, want[i].Items.Type)) {
+			t.Errorf("Parameter[%d].Items = %+v, want %+v", i, got[i].Items, want[i].Items)
 		}
 
 		if !reflect.DeepEqual(got[i].DefaultValue, want[i].DefaultValue) {

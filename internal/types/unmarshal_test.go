@@ -485,3 +485,224 @@ func TestTemplate_UnmarshalJSON_ImportedNamespaceStripped(t *testing.T) {
 		t.Errorf("parameter type: got %q, want %q", got, "#/definitions/_1.sizeT")
 	}
 }
+
+func TestResourceDerivedType_BicepType(t *testing.T) {
+	const stg = "Microsoft.Storage/storageAccounts@2023-05-01"
+	tests := []struct {
+		name   string
+		source string
+		output bool
+		want   string
+	}{
+		{name: "properties", source: stg + "#properties/properties", want: "resourceInput<'" + stg + "'>.properties"},
+		{name: "properties_output", source: stg + "#properties/properties", output: true, want: "resourceOutput<'" + stg + "'>.properties"},
+		{name: "top_level_property", source: stg + "#properties/kind", want: "resourceInput<'" + stg + "'>.kind"},
+		{name: "nested_property", source: stg + "#properties/properties/properties/networkAcls", want: "resourceInput<'" + stg + "'>.properties.networkAcls"},
+		{name: "sku_name", source: stg + "#properties/sku/properties/name", want: "resourceInput<'" + stg + "'>.sku.name"},
+		{
+			name:   "array_items",
+			source: stg + "#properties/properties/properties/networkAcls/properties/ipRules/items",
+			want:   "resourceInput<'" + stg + "'>.properties.networkAcls.ipRules[*]",
+		},
+		{
+			name:   "array_items_property",
+			source: stg + "#properties/properties/properties/networkAcls/properties/ipRules/items/properties/action",
+			want:   "resourceInput<'" + stg + "'>.properties.networkAcls.ipRules[*].action",
+		},
+		{name: "additional_properties", source: stg + "#properties/tags/additionalProperties", want: "resourceInput<'" + stg + "'>.tags.*"},
+		{
+			name:   "additional_properties_nested",
+			source: stg + "#properties/identity/properties/userAssignedIdentities/additionalProperties",
+			output: true,
+			want:   "resourceOutput<'" + stg + "'>.identity.userAssignedIdentities.*",
+		},
+		{name: "extension_version", source: "Microsoft.Graph/groups@v1.0#properties/displayName", want: "resourceInput<'Microsoft.Graph/groups@v1.0'>.displayName"},
+		{name: "no_pointer", source: stg, want: ""},
+		{name: "unknown_token", source: stg + "#properties/foo/oneOf/0", want: ""},
+		{name: "dangling_properties_token", source: stg + "#properties", want: ""},
+		{name: "empty_path", source: stg + "#", want: ""},
+		{name: "empty_source", source: "", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			derived := &ResourceDerivedType{Source: tt.source, Output: tt.output}
+			if got := derived.BicepType(); got != tt.want {
+				t.Errorf("BicepType() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResourceDerivedType_BicepType_Nil(t *testing.T) {
+	var derived *ResourceDerivedType
+	if got := derived.BicepType(); got != "" {
+		t.Errorf("BicepType() = %q, want empty", got)
+	}
+}
+
+func TestParameter_UnmarshalJSON_ResourceDerivedType(t *testing.T) {
+	const stg = "Microsoft.Storage/storageAccounts@2023-05-01"
+	tests := []struct {
+		name          string
+		input         []byte
+		expectedType  string
+		expectedItems string
+		expectNull    bool
+	}{
+		{
+			name:         "properties",
+			input:        []byte(`{"type":"object","metadata":{"__bicep_resource_derived_type!":{"source":"` + stg + `#properties/properties"}}}`),
+			expectedType: "resourceInput<'" + stg + "'>.properties",
+		},
+		{
+			name:         "optional_properties",
+			input:        []byte(`{"type":"object","nullable":true,"metadata":{"__bicep_resource_derived_type!":{"source":"` + stg + `#properties/properties"}}}`),
+			expectedType: "resourceInput<'" + stg + "'>.properties",
+			expectNull:   true,
+		},
+		{
+			name: "nested_with_description",
+			input: []byte(`{"type":"object","metadata":{"description":"acls","__bicep_resource_derived_type!":` +
+				`{"source":"` + stg + `#properties/properties/properties/networkAcls"}}}`),
+			expectedType: "resourceInput<'" + stg + "'>.properties.networkAcls",
+		},
+		{
+			name: "array_of_derived_items",
+			input: []byte(`{"type":"array","items":{"type":"object","metadata":{"__bicep_resource_derived_type!":` +
+				`{"source":"` + stg + `#properties/properties/properties/networkAcls/properties/ipRules/items"}}}}`),
+			expectedType:  "array",
+			expectedItems: "resourceInput<'" + stg + "'>.properties.networkAcls.ipRules[*]",
+		},
+		{
+			name:         "plain_object_unchanged",
+			input:        []byte(`{"type":"object","metadata":{"description":"plain"}}`),
+			expectedType: "object",
+		},
+		{
+			name:         "unparsable_source_keeps_type",
+			input:        []byte(`{"type":"object","metadata":{"__bicep_resource_derived_type!":{"source":"` + stg + `#properties/foo/oneOf/0"}}}`),
+			expectedType: "object",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var param Parameter
+			if err := param.UnmarshalJSON(tt.input); err != nil {
+				t.Fatalf("UnmarshalJSON() error = %v", err)
+			}
+			if param.Type != tt.expectedType {
+				t.Errorf("Type: got %q, want %q", param.Type, tt.expectedType)
+			}
+			if param.Nullable != tt.expectNull {
+				t.Errorf("Nullable: got %v, want %v", param.Nullable, tt.expectNull)
+			}
+			if tt.expectedItems != "" && (param.Items == nil || param.Items.Type == nil || *param.Items.Type != tt.expectedItems) {
+				t.Errorf("Items.Type: got %+v, want %q", param.Items, tt.expectedItems)
+			}
+		})
+	}
+}
+
+func TestOutput_UnmarshalJSON_ResourceDerivedType(t *testing.T) {
+	const stg = "Microsoft.Storage/storageAccounts@2023-05-01"
+	tests := []struct {
+		name         string
+		input        []byte
+		expectedType string
+	}{
+		{
+			name:         "resource_output",
+			input:        []byte(`{"type":"object","metadata":{"__bicep_resource_derived_type!":{"source":"` + stg + `#properties/properties","output":true}},"value":"[reference('stg')]"}`),
+			expectedType: "resourceOutput<'" + stg + "'>.properties",
+		},
+		{
+			name:         "resource_output_sku_name",
+			input:        []byte(`{"type":"string","metadata":{"__bicep_resource_derived_type!":{"source":"` + stg + `#properties/sku/properties/name","output":true}}}`),
+			expectedType: "resourceOutput<'" + stg + "'>.sku.name",
+		},
+		{
+			name:         "plain_output_unchanged",
+			input:        []byte(`{"type":"object","value":"x"}`),
+			expectedType: "object",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var output Output
+			if err := output.UnmarshalJSON(tt.input); err != nil {
+				t.Fatalf("UnmarshalJSON() error = %v", err)
+			}
+			if output.Type != tt.expectedType {
+				t.Errorf("Type: got %q, want %q", output.Type, tt.expectedType)
+			}
+		})
+	}
+}
+
+func TestUserDefinedDataType_UnmarshalJSON_ResourceDerivedType(t *testing.T) {
+	// Real compiled output: a type with resource-derived properties, and a resource-derived type alias.
+	input := []byte(`{
+		"definitions": {
+			"derivedT": {
+				"type": "object",
+				"properties": {
+					"sku": {
+						"type": "object",
+						"metadata": {"__bicep_resource_derived_type!": {"source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/sku"}}
+					},
+					"acls": {
+						"type": "object",
+						"nullable": true,
+						"metadata": {"__bicep_resource_derived_type!": {
+							"source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties/properties/networkAcls"
+						}}
+					},
+					"rules": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"metadata": {"__bicep_resource_derived_type!": {
+								"source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties/properties/networkAcls/properties/ipRules/items"
+							}}
+						}
+					},
+					"plain": {"type": "object"}
+				}
+			},
+			"kindT": {
+				"type": "string",
+				"metadata": {"__bicep_resource_derived_type!": {"source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/kind"}}
+			}
+		}
+	}`)
+
+	var template Template
+	if err := template.UnmarshalJSON(input); err != nil {
+		t.Fatalf("UnmarshalJSON() error = %v", err)
+	}
+
+	got := map[string]string{}
+	for i := range template.UserDefinedDataTypes {
+		dataType := &template.UserDefinedDataTypes[i]
+		got[dataType.Name] = dataType.Type
+		for j := range dataType.Properties {
+			property := &dataType.Properties[j]
+			got[dataType.Name+"."+property.Name] = property.Type
+			if property.Items != nil && property.Items.Type != nil {
+				got[dataType.Name+"."+property.Name+"[]"] = *property.Items.Type
+			}
+		}
+	}
+	want := map[string]string{
+		"kindT":            "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.kind",
+		"derivedT":         "object",
+		"derivedT.sku":     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.sku",
+		"derivedT.acls":    "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls",
+		"derivedT.rules":   "array",
+		"derivedT.rules[]": "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls.ipRules[*]",
+		"derivedT.plain":   "object",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("types: got %v, want %v", got, want)
+	}
+}

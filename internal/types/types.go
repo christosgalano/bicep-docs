@@ -27,6 +27,60 @@ type Metadata struct {
 	Description  *string       `json:"description"`
 	Export       *bool         `json:"__bicep_export!,omitempty"`
 	ImportedFrom *ImportedFrom `json:"__bicep_imported_from!,omitempty"`
+
+	// ResourceDerivedType is set for types derived from a resource (resourceInput<'...'> | resourceOutput<'...'>).
+	ResourceDerivedType *ResourceDerivedType `json:"__bicep_resource_derived_type!,omitempty"`
+}
+
+// ResourceDerivedType is a struct that contains the origin of a resource-derived type.
+// Source is the resource type with its API version followed by a JSON pointer into the resource body schema
+// (e.g. "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties").
+// Output is true for types derived with resourceOutput<'...'> and omitted for resourceInput<'...'>.
+type ResourceDerivedType struct {
+	Source string `json:"source"`
+	Output bool   `json:"output,omitempty"`
+}
+
+// BicepType renders the resource-derived type in Bicep syntax,
+// e.g. "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls".
+//
+// The JSON pointer after "#" is a path through the resource body schema:
+// "properties/<name>" is the property access ".<name>", "items" is the array item access "[*]",
+// and "additionalProperties" is the dictionary value access ".*".
+// It returns an empty string if the source cannot be translated (no path, or an unsupported schema keyword).
+func (r *ResourceDerivedType) BicepType() string {
+	if r == nil {
+		return ""
+	}
+	resource, pointer, found := strings.Cut(r.Source, "#")
+	if !found || resource == "" || pointer == "" {
+		return ""
+	}
+
+	var path strings.Builder
+	tokens := strings.Split(pointer, "/")
+	for i := 0; i < len(tokens); i++ {
+		switch tokens[i] {
+		case "properties":
+			if i+1 >= len(tokens) {
+				return ""
+			}
+			i++
+			path.WriteString("." + tokens[i])
+		case "items":
+			path.WriteString("[*]")
+		case "additionalProperties":
+			path.WriteString(".*")
+		default:
+			return ""
+		}
+	}
+
+	keyword := "resourceInput"
+	if r.Output {
+		keyword = "resourceOutput"
+	}
+	return keyword + "<'" + resource + "'>" + path.String()
 }
 
 // ImportedFrom is a struct that contains the origin of an imported user-defined type or function.
@@ -47,8 +101,9 @@ func (m *Metadata) ImportedSource() string {
 // Items represents the array item type information.
 // The type field can be either a type or a $ref.
 type Items struct {
-	Type *string `json:"type"`
-	Ref  *string `json:"$ref"`
+	Type     *string   `json:"type"`
+	Ref      *string   `json:"$ref"`
+	Metadata *Metadata `json:"metadata,omitempty"`
 }
 
 // Module is a struct that contains the information about a module.

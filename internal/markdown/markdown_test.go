@@ -357,3 +357,31 @@ func Test_extractType_importNamespace(t *testing.T) {
 		})
 	}
 }
+
+func Test_extractType_resourceDerived(t *testing.T) {
+	const input = "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls"
+	const output = "resourceOutput<'Microsoft.Storage/storageAccounts@2023-05-01'>.sku.name"
+	const wildcard = "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.tags.*"
+	const items = "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls.ipRules[*]"
+	itemsType := items
+	tests := []struct {
+		name  string
+		t     string
+		items *types.Items
+		want  string
+	}{
+		{name: "resource_input", t: input, want: "`" + input + "`"},
+		{name: "resource_output", t: output, want: "`" + output + "`"},
+		{name: "wildcard_not_treated_as_markup", t: wildcard, want: "`" + wildcard + "`"},
+		{name: "array_of_derived_items", t: "array", items: &types.Items{Type: &itemsType}, want: "`" + items + "[]`"},
+		{name: "array_of_plain_items", t: "array", items: &types.Items{Type: func() *string { s := "string"; return &s }()}, want: "string[]"},
+		{name: "plain_object", t: "object", want: "object"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := extractType(tt.t, tt.items); got != tt.want {
+				t.Errorf("extractType() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

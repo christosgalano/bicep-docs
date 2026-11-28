@@ -32,6 +32,7 @@ func TestCreateFile(t *testing.T) {
 	positiveIntType := "#/definitions/positive_int"
 
 	importedRef := "#/definitions/_1.sizeT"
+	derivedItemsType := "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls.ipRules[*]"
 
 	basicTemplate := &types.Template{
 		FileName: "test.bicep",
@@ -946,6 +947,68 @@ func TestCreateFile(t *testing.T) {
 			},
 			wantErr:   false,
 			checkFile: "./testdata/imports.md",
+		},
+		{
+			name: "resource derived types",
+			args: args{
+				filename: "derived.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Parameters: []types.Parameter{
+						{
+							Name:     "accountProps",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties",
+							Metadata: localMetadata("The storage account properties."),
+						},
+						{
+							Name:     "ipRules",
+							Type:     "array",
+							Items:    &types.Items{Type: &derivedItemsType},
+							Metadata: localMetadata("IP rules."),
+						},
+						{
+							Name:     "networkAcls",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls",
+							Nullable: true,
+							Metadata: localMetadata("Optional network ACLs."),
+						},
+						{
+							Name:     "tagValue",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.tags.*",
+							Metadata: localMetadata("A tag value."),
+						},
+					},
+					UserDefinedDataTypes: []types.UserDefinedDataType{
+						{
+							Name: "derivedT",
+							Type: "object",
+							Properties: []types.UserDefinedDataTypeProperty{
+								{
+									Name:     "sku",
+									Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.sku",
+									Metadata: localMetadata("The SKU."),
+								},
+							},
+							Metadata: localMetadata("A type with resource-derived properties."),
+						},
+						{
+							Name:     "kindT",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.kind",
+							Metadata: localMetadata("A resource-derived type alias."),
+						},
+					},
+					Outputs: []types.Output{
+						{
+							Name:     "properties",
+							Type:     "resourceOutput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties",
+							Metadata: localMetadata("The storage account properties."),
+						},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/derived.md",
 		},
 		{
 			name: "given path is a directory",

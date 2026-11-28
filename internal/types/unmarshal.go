@@ -55,6 +55,24 @@ func unmarshalTypeOrRef(data []byte) (string, error) {
 	return "any", nil
 }
 
+// applyResourceDerivedType replaces the plain ARM type of a resource-derived type with its Bicep syntax
+// (e.g. "object" becomes "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties").
+// The marker can be on the type itself or on the items of an array type; in the latter case the item type is replaced.
+// Types without a marker, or with a marker that cannot be translated, are left unchanged.
+func applyResourceDerivedType(typ *string, items *Items, metadata *Metadata) {
+	if metadata != nil {
+		if derived := metadata.ResourceDerivedType.BicepType(); derived != "" {
+			*typ = derived
+			return
+		}
+	}
+	if items != nil && items.Metadata != nil {
+		if derived := items.Metadata.ResourceDerivedType.BicepType(); derived != "" {
+			items.Type = &derived
+		}
+	}
+}
+
 // UnmarshalJSON unmarshals a JSON object into a Parameter.
 // The type field can be either a type or a $ref.
 // Secure is derived from the ARM type: "securestring" and "secureObject" map to Secure=true.
@@ -77,6 +95,7 @@ func (p *Parameter) UnmarshalJSON(data []byte) error {
 
 	lowerType := strings.ToLower(p.Type)
 	p.Secure = lowerType == secureStringType || lowerType == secureObjectType
+	applyResourceDerivedType(&p.Type, p.Items, p.Metadata)
 
 	return nil
 }
@@ -104,6 +123,7 @@ func (o *Output) UnmarshalJSON(data []byte) error {
 
 	lowerType := strings.ToLower(o.Type)
 	o.Secure = lowerType == secureStringType || lowerType == secureObjectType
+	applyResourceDerivedType(&o.Type, o.Items, o.Metadata)
 
 	return nil
 }
@@ -128,6 +148,7 @@ func (u *UserDefinedDataType) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	u.Type = tr
+	applyResourceDerivedType(&u.Type, u.Items, u.Metadata)
 
 	// Derive Sealed: additionalProperties=false means no extra properties are allowed.
 	// Parse separately to avoid struct field alignment issues with the composite aux struct.
@@ -167,6 +188,7 @@ func (p *UserDefinedDataTypeProperty) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	p.Type = tr
+	applyResourceDerivedType(&p.Type, p.Items, p.Metadata)
 
 	return nil
 }
