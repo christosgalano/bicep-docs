@@ -16,18 +16,16 @@ module reference_name 'path_to_module | container_registry_reference' = {
     identityName:
 
     // Optional parameters
-    location: '[resourceGroup().location]'
+    location: resourceGroup().location
   }
 }
 ```
 
-> Note: In the default values, strings enclosed in square brackets (e.g. '[resourceGroup().location]' or '[__bicep.function_name(args...)']) represent function calls or references.
-
 ## Resources
 
-| Symbolic Name | Type | Description |
-| --- | --- | --- |
-| identity | [Microsoft.ManagedIdentity/userAssignedIdentities](https://learn.microsoft.com/en-us/azure/templates/microsoft.managedidentity/userassignedidentities) |  |
+| Symbolic Name | Type | API Version | Description |
+| --- | --- | --- | --- |
+| identity | [Microsoft.ManagedIdentity/userAssignedIdentities](https://learn.microsoft.com/en-us/azure/templates/microsoft.managedidentity/userassignedidentities) | 2023-01-31 |  |
 
 ## Parameters
 

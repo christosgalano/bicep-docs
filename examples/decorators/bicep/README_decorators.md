@@ -28,7 +28,7 @@ module reference_name 'path_to_module | container_registry_reference' = {
     instanceCount: 2
     location: 'eastus'
     tags: {
-      Environment: '[parameters('environment')]'
+      Environment: environment
       ManagedBy: 'bicep-docs'
     }
     vmSize: 'Standard_B2s'
@@ -36,15 +36,13 @@ module reference_name 'path_to_module | container_registry_reference' = {
 }
 ```
 
-> Note: In the default values, strings enclosed in square brackets (e.g. '[resourceGroup().location]' or '[__bicep.function_name(args...)']) represent function calls or references.
-
 ## Resources
 
-| Symbolic Name | Type | Condition | Retry On | Only If Not Exists | Description |
-| --- | --- | --- | --- | --- | --- |
-| applicationInsights | [Microsoft.Insights/components](https://learn.microsoft.com/en-us/azure/templates/microsoft.insights/components) | `enableMonitoring` |  |  |  |
-| storageAccount | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) |  | `['ServerError', 'Conflict'], 3` | Yes |  |
-| virtualNetwork | [Microsoft.Network/virtualNetworks](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/virtualnetworks) |  |  |  |  |
+| Symbolic Name | Type | API Version | Condition | Retry On | Only If Not Exists | Description |
+| --- | --- | --- | --- | --- | --- | --- |
+| applicationInsights | [Microsoft.Insights/components](https://learn.microsoft.com/en-us/azure/templates/microsoft.insights/components) | 2020-02-02 | `enableMonitoring` |  |  |  |
+| storageAccount | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | 2024-01-01 |  | `['ServerError', 'Conflict'], 3` | Yes |  |
+| virtualNetwork | [Microsoft.Network/virtualNetworks](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/virtualnetworks) | 2024-01-01 |  |  |  |  |
 
 ## Parameters
 

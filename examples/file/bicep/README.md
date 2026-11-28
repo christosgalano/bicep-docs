@@ -17,19 +17,17 @@ module reference_name 'path_to_module | container_registry_reference' = {
 
     // Optional parameters
     kind: 'StorageV2'
-    location: '[resourceGroup().location]'
+    location: resourceGroup().location
     skuName: 'Standard_LRS'
   }
 }
 ```
 
-> Note: In the default values, strings enclosed in square brackets (e.g. '[resourceGroup().location]' or '[__bicep.function_name(args...)']) represent function calls or references.
-
 ## Resources
 
-| Symbolic Name | Type | Description |
-| --- | --- | --- |
-| st | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | This is a test resource. |
+| Symbolic Name | Type | API Version | Description |
+| --- | --- | --- | --- |
+| st | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | 2023-05-01 | This is a test resource. |
 
 ## Parameters
 
