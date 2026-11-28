@@ -45,8 +45,8 @@ in the config file are resolved against the directory of the config file. Settin
 
 Use --pattern (directory input only) to select other files than main.bicep, e.g. --pattern '*.bicep'.
 The pattern is a basename glob and only '.bicep' files are matched; hidden directories are skipped.
-Each match gets a Markdown file next to it: README.md for main.bicep or when it is the only match in its
-directory, otherwise <name>.md (storage.module.bicep -> storage.module.md).
+Each match gets a Markdown file next to it: README.md for main.bicep, otherwise <name>.md
+(storage.module.bicep -> storage.module.md), so a README not generated from main.bicep is never overwritten.
 
 Output modes (--mode):
   auto     inject if the existing file contains the markers below, otherwise replace (default)

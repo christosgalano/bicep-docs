@@ -14,22 +14,21 @@ import (
 
 func Test_outputFileName(t *testing.T) {
 	tests := []struct {
-		name         string
-		bicepFile    string
-		matchesInDir int
-		expected     string
+		name      string
+		bicepFile string
+		expected  string
 	}{
-		{name: "main_only_match", bicepFile: filepath.Join("d", "main.bicep"), matchesInDir: 1, expected: "README.md"},
-		{name: "main_among_many", bicepFile: filepath.Join("d", "main.bicep"), matchesInDir: 3, expected: "README.md"},
-		{name: "other_only_match", bicepFile: filepath.Join("d", "storage.bicep"), matchesInDir: 1, expected: "README.md"},
-		{name: "other_among_many", bicepFile: filepath.Join("d", "storage.bicep"), matchesInDir: 2, expected: "storage.md"},
-		{name: "dotted_stem_among_many", bicepFile: filepath.Join("d", "storage.module.bicep"), matchesInDir: 2, expected: "storage.module.md"},
-		{name: "dotted_stem_only_match", bicepFile: filepath.Join("d", "storage.module.bicep"), matchesInDir: 1, expected: "README.md"},
+		{name: "main_only_match", bicepFile: filepath.Join("d", "main.bicep"), expected: "README.md"},
+		{name: "main_among_many", bicepFile: filepath.Join("d", "main.bicep"), expected: "README.md"},
+		{name: "other_only_match", bicepFile: filepath.Join("d", "storage.bicep"), expected: "storage.md"},
+		{name: "other_among_many", bicepFile: filepath.Join("d", "storage.bicep"), expected: "storage.md"},
+		{name: "dotted_stem_among_many", bicepFile: filepath.Join("d", "storage.module.bicep"), expected: "storage.module.md"},
+		{name: "dotted_stem_only_match", bicepFile: filepath.Join("d", "storage.module.bicep"), expected: "storage.module.md"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := outputFileName(tt.bicepFile, tt.matchesInDir); got != tt.expected {
+			if got := outputFileName(tt.bicepFile); got != tt.expected {
 				t.Errorf("outputFileName: got %q, want %q", got, tt.expected)
 			}
 		})
@@ -50,7 +49,7 @@ func Test_planTargets(t *testing.T) {
 			name:    "single_per_directory",
 			matches: []string{d("a", "storage.bicep"), d("b", "main.bicep")},
 			expected: []target{
-				{bicep: d("a", "storage.bicep"), markdown: d("a", "README.md")},
+				{bicep: d("a", "storage.bicep"), markdown: d("a", "storage.md")},
 				{bicep: d("b", "main.bicep"), markdown: d("b", "README.md")},
 			},
 		},
@@ -175,10 +174,10 @@ func TestGenerateDocs_pattern(t *testing.T) {
 			expectedOutputs: []string{"a/README.md", "a/storage.md"},
 		},
 		{
-			name:            "star_pattern_single_match_is_readme",
+			name:            "star_pattern_only_main_is_readme",
 			bicepFiles:      []string{"a/storage.bicep", "b/main.bicep", "b/other.bicep"},
 			pattern:         "*.bicep",
-			expectedOutputs: []string{"a/README.md", "b/README.md", "b/other.md"},
+			expectedOutputs: []string{"a/storage.md", "b/README.md", "b/other.md"},
 		},
 		{
 			name:            "module_pattern_dotted_stems",
@@ -187,10 +186,10 @@ func TestGenerateDocs_pattern(t *testing.T) {
 			expectedOutputs: []string{"a/network.module.md", "a/storage.module.md"},
 		},
 		{
-			name:            "module_pattern_single_match_is_readme",
+			name:            "module_pattern_single_match_is_named_after_stem",
 			bicepFiles:      []string{"a/main.bicep", "a/storage.module.bicep"},
 			pattern:         "*.module.bicep",
-			expectedOutputs: []string{"a/README.md"},
+			expectedOutputs: []string{"a/storage.module.md"},
 		},
 		{
 			name:            "hidden_directories_skipped",
@@ -266,6 +265,31 @@ func TestGenerateDocs_pattern(t *testing.T) {
 				t.Errorf("outputs: got %v, want %v", got, tt.expectedOutputs)
 			}
 		})
+	}
+}
+
+func TestGenerateDocs_pattern_keeps_existing_readme(t *testing.T) {
+	root := t.TempDir()
+	writeBicep(t, filepath.Join(root, "main.bicep"))
+	writeBicep(t, filepath.Join(root, "storage.module.bicep"))
+	readme := filepath.Join(root, "README.md")
+	const handWritten = "# Hand written\n"
+	writeFixture(t, readme, handWritten)
+
+	opts := types.Options{Sections: checkSections, Mode: types.ModeReplace, Pattern: "*.module.bicep", PatternExplicit: true}
+	if err := GenerateDocs(root, "", opts); err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+
+	got, err := os.ReadFile(readme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != handWritten {
+		t.Errorf("README.md was modified: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "storage.module.md")); err != nil {
+		t.Errorf("storage.module.md not created: %v", err)
 	}
 }
 

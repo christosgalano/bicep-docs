@@ -66,11 +66,12 @@ func findMatches(dirPath, pattern string) ([]string, error) {
 
 // outputFileName returns the Markdown file name for a matched Bicep file.
 //
-// It is 'README.md' when the file is 'main.bicep' or the only match in its directory
-// (matchesInDir == 1), and '<stem>.md' otherwise (e.g. 'storage.module.bicep' -> 'storage.module.md').
-func outputFileName(bicepFile string, matchesInDir int) string {
+// It is 'README.md' only for 'main.bicep', and '<stem>.md' for every other file
+// (e.g. 'storage.module.bicep' -> 'storage.module.md'), so that a README that was not generated
+// from main.bicep is never overwritten.
+func outputFileName(bicepFile string) string {
 	base := filepath.Base(bicepFile)
-	if base == defaultPattern || matchesInDir == 1 {
+	if base == defaultPattern {
 		return "README.md"
 	}
 	return strings.TrimSuffix(base, bicepExtension) + ".md"
@@ -80,16 +81,10 @@ func outputFileName(bicepFile string, matchesInDir int) string {
 // It returns an error wrapping ErrOutputCollision if two matches would write the same file
 // (compared case-insensitively, since common file systems are).
 func planTargets(matches []string) ([]target, error) {
-	perDir := make(map[string]int, len(matches))
-	for _, m := range matches {
-		perDir[filepath.Dir(m)]++
-	}
-
 	var targets []target
 	owners := make(map[string]string, len(matches))
 	for _, m := range matches {
-		dir := filepath.Dir(m)
-		md := filepath.Join(dir, outputFileName(m, perDir[dir]))
+		md := filepath.Join(filepath.Dir(m), outputFileName(m))
 		key := strings.ToLower(md)
 		if other, taken := owners[key]; taken {
 			return nil, fmt.Errorf("%w: %s and %s would both write %s", ErrOutputCollision, other, m, md)
