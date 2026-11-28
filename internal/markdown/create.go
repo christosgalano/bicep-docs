@@ -185,24 +185,27 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, opt
 	return nil
 }
 
-// titlePath returns the path of the Bicep file as shown in the title: relative to base (with forward slashes)
-// when base is set, so that the title does not depend on the working directory, and unchanged otherwise
+// titlePath returns the path of the Bicep file as shown in the title, always with forward slashes: relative to
+// base when base is set, so that the title does not depend on the working directory, and as given otherwise
 // (or when no relative path can be computed).
 func titlePath(fileName, base string) string {
+	// Forward slashes keep titles identical across operating systems (e.g. --check on Linux CI
+	// against documentation generated on Windows).
+	fallback := filepath.ToSlash(fileName)
 	if base == "" {
-		return fileName
+		return fallback
 	}
 	absFile, err := filepath.Abs(fileName)
 	if err != nil {
-		return fileName
+		return fallback
 	}
 	absBase, err := filepath.Abs(base)
 	if err != nil {
-		return fileName
+		return fallback
 	}
 	rel, err := filepath.Rel(absBase, absFile)
 	if err != nil {
-		return fileName
+		return fallback
 	}
 	return filepath.ToSlash(rel)
 }
