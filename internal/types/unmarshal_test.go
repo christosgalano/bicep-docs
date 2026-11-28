@@ -486,6 +486,82 @@ func TestTemplate_UnmarshalJSON_ImportedNamespaceStripped(t *testing.T) {
 	}
 }
 
+func TestTemplate_UnmarshalJSON_ImportedNameCollisions(t *testing.T) {
+	const imported = `"metadata": {"__bicep_imported_from!": {"sourceTemplate": "shared.bicep"}}`
+	tests := []struct {
+		name              string
+		input             string
+		expectedTypes     []string
+		expectedRefNames  map[string]string
+		expectedFunctions []string
+	}{
+		{
+			name:             "unique_wildcard_name_is_stripped",
+			input:            `{"definitions": {"localT": {"type": "object"}, "_1.sizeT": {"type": "string", ` + imported + `}}}`,
+			expectedTypes:    []string{"localT", "sizeT"},
+			expectedRefNames: map[string]string{"_1.sizeT": "sizeT"},
+		},
+		{
+			name:             "wildcard_colliding_with_local_keeps_namespace",
+			input:            `{"definitions": {"sizeT": {"type": "object"}, "_1.sizeT": {"type": "string", ` + imported + `}}}`,
+			expectedTypes:    []string{"_1.sizeT", "sizeT"},
+			expectedRefNames: nil,
+		},
+		{
+			name:             "two_wildcards_with_same_name_keep_namespace",
+			input:            `{"definitions": {"_1.sizeT": {"type": "string", ` + imported + `}, "_2.sizeT": {"type": "int", ` + imported + `}}}`,
+			expectedTypes:    []string{"_1.sizeT", "_2.sizeT"},
+			expectedRefNames: nil,
+		},
+		{
+			name:             "only_colliding_names_keep_namespace",
+			input:            `{"definitions": {"sizeT": {"type": "object"}, "_1.sizeT": {"type": "string", ` + imported + `}, "_1.tagsT": {"type": "object", ` + imported + `}}}`,
+			expectedTypes:    []string{"_1.sizeT", "sizeT", "tagsT"},
+			expectedRefNames: map[string]string{"_1.tagsT": "tagsT"},
+		},
+		{
+			name: "functions_colliding_across_namespaces",
+			input: `{"functions": [
+				{"namespace": "__bicep", "members": {"suffix": {"parameters": [], "output": {"type": "string", "value": "x"}}}},
+				{"namespace": "_1", "members": {
+					"suffix": {"parameters": [], "output": {"type": "string", "value": "x"}, ` + imported + `},
+					"prefix": {"parameters": [], "output": {"type": "string", "value": "x"}, ` + imported + `}
+				}}
+			]}`,
+			expectedFunctions: []string{"_1.suffix", "prefix", "suffix"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Map iteration order is random: repeat to catch any nondeterminism.
+			for range 20 {
+				var template Template
+				if err := template.UnmarshalJSON([]byte(tt.input)); err != nil {
+					t.Fatalf("UnmarshalJSON() error = %v", err)
+				}
+				var gotTypes []string
+				for i := range template.UserDefinedDataTypes {
+					gotTypes = append(gotTypes, template.UserDefinedDataTypes[i].Name)
+				}
+				if !reflect.DeepEqual(gotTypes, tt.expectedTypes) {
+					t.Fatalf("UDDT names: got %v, want %v", gotTypes, tt.expectedTypes)
+				}
+				if !reflect.DeepEqual(template.DefinitionNames, tt.expectedRefNames) {
+					t.Fatalf("definition names: got %v, want %v", template.DefinitionNames, tt.expectedRefNames)
+				}
+				var gotFunctions []string
+				for i := range template.UserDefinedFunctions {
+					gotFunctions = append(gotFunctions, template.UserDefinedFunctions[i].Name)
+				}
+				if !reflect.DeepEqual(gotFunctions, tt.expectedFunctions) {
+					t.Fatalf("UDF names: got %v, want %v", gotFunctions, tt.expectedFunctions)
+				}
+			}
+		})
+	}
+}
+
 func TestResourceDerivedType_BicepType(t *testing.T) {
 	const stg = "Microsoft.Storage/storageAccounts@2023-05-01"
 	tests := []struct {

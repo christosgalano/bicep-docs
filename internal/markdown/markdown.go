@@ -424,7 +424,7 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 		}
 
 		parameterStatus := parameter.GetStatus()
-		parameterType := extractType(parameter.Type, parameter.Items)
+		parameterType := extractType(parameter.Type, parameter.Items, template.DefinitionNames)
 		description := extractDescription(parameter.Metadata)
 
 		row := []string{
@@ -497,7 +497,7 @@ func generateOutputsSection(template *types.Template, showAllDecorators bool) (s
 	for i, output := range template.Outputs {
 		row := []string{
 			output.Name,
-			extractType(output.Type, output.Items),
+			extractType(output.Type, output.Items, template.DefinitionNames),
 			extractDescription(output.Metadata),
 		}
 
@@ -603,9 +603,12 @@ func generateUserDefinedDataTypesSection(template *types.Template, showAllDecora
 				maxValue = fmt.Sprintf("%d", *dataType.MaxValue)
 			}
 
-			row = []string{dataType.Name, extractType(dataType.Type, dataType.Items), description, sealedVal, exportableVal, propertiesColumn, minLength, maxLength, minValue, maxValue}
+			row = []string{
+				dataType.Name, extractType(dataType.Type, dataType.Items, template.DefinitionNames),
+				description, sealedVal, exportableVal, propertiesColumn, minLength, maxLength, minValue, maxValue,
+			}
 		} else {
-			row = []string{dataType.Name, extractType(dataType.Type, dataType.Items), description, propertiesColumn}
+			row = []string{dataType.Name, extractType(dataType.Type, dataType.Items, template.DefinitionNames), description, propertiesColumn}
 		}
 
 		if showSource {
@@ -633,7 +636,7 @@ func generateUserDefinedDataTypesSection(template *types.Template, showAllDecora
 			// Base row
 			row := []string{
 				property.Name,
-				extractType(property.Type, property.Items),
+				extractType(property.Type, property.Items, template.DefinitionNames),
 				extractDescription(property.Metadata),
 			}
 
@@ -730,7 +733,7 @@ func generateUserDefinedFunctionsSection(template *types.Template, showAllDecora
 		}
 
 		// Add Output Type
-		row = append(row, extractType(function.Output.Type, function.Output.Items))
+		row = append(row, extractType(function.Output.Type, function.Output.Items, template.DefinitionNames))
 		rows[i] = row
 	}
 
@@ -849,13 +852,14 @@ func isResourceDerivedType(t string) bool {
 }
 
 // extractType extracts the type from a type string.
-// If the type is a user defined data type, it returns the name of it
-// (without the compiler namespace of wildcard-imported types, e.g. "_1.sizeT" becomes "sizeT").
+// If the type is a user defined data type, it returns the name it is displayed under: the name in
+// definitionNames (see types.Template.DefinitionNames) if present, otherwise the name in the reference
+// (so a wildcard-imported type whose namespace was kept, e.g. "_1.sizeT", is shown as such).
 // If the type is array and items are provided, it returns the proper array type notation.
 // Secure ARM types encode the security flag in the display string itself.
 // Resource-derived types (resourceInput<'...'>.path | resourceOutput<'...'>.path) are rendered as inline code,
 // so that characters such as "<" and "*" are not interpreted as markdown.
-func extractType(t string, items *types.Items) string {
+func extractType(t string, items *types.Items, definitionNames map[string]string) string {
 	if isResourceDerivedType(t) {
 		return "`" + t + "`"
 	}
@@ -870,7 +874,7 @@ func extractType(t string, items *types.Items) string {
 	// Handle UDDTs
 	if strings.HasPrefix(t, "#/definitions/") {
 		split := strings.Split(t, "/")
-		return types.TrimImportNamespace(split[len(split)-1]) + " (uddt)"
+		return definitionName(split[len(split)-1], definitionNames) + " (uddt)"
 	}
 
 	// Handle arrays with item type info
@@ -888,13 +892,21 @@ func extractType(t string, items *types.Items) string {
 			ref := *items.Ref
 			if strings.HasPrefix(ref, "#/definitions/") {
 				split := strings.Split(ref, "/")
-				return types.TrimImportNamespace(split[len(split)-1]) + "[] (uddt)"
+				return definitionName(split[len(split)-1], definitionNames) + "[] (uddt)"
 			}
 			return ref + "[]"
 		}
 	}
 
 	return t
+}
+
+// definitionName returns the display name of the definition with the given original name.
+func definitionName(original string, definitionNames map[string]string) string {
+	if display, ok := definitionNames[original]; ok {
+		return display
+	}
+	return original
 }
 
 // extractDescription extracts the description from the given metadata and returns it.

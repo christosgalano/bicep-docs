@@ -2,6 +2,7 @@ package types
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 
 	jsoniter "github.com/json-iterator/go"
@@ -17,6 +18,41 @@ var importNamespaceRegex = regexp.MustCompile(`^_\d+\.`)
 // Bicep identifiers cannot contain dots, so a name with such a prefix always denotes an imported type.
 func TrimImportNamespace(name string) string {
 	return importNamespaceRegex.ReplaceAllString(name, "")
+}
+
+// functionNamespace is an entry of the functions section: the functions (members) of one namespace.
+// Local functions and named imports are in "__bicep"; each wildcard import has its own "_N" namespace.
+type functionNamespace struct {
+	Namespace string                         `json:"namespace"`
+	Functions map[string]UserDefinedFunction `json:"members"`
+}
+
+// displayNames chooses the name to display for each entry, given as a pair (full, bare) of the original name
+// and the name without its compiler namespace. The bare name is used if it is unique among all bare names;
+// otherwise the full name is kept, so that distinct items never end up with the same name.
+func displayNames(full, bare []string) []string {
+	counts := make(map[string]int, len(bare))
+	for _, b := range bare {
+		counts[b]++
+	}
+	names := make([]string, len(full))
+	for i := range full {
+		names[i] = full[i]
+		if counts[bare[i]] == 1 {
+			names[i] = bare[i]
+		}
+	}
+	return names
+}
+
+// sortedKeys returns the keys of m in ascending order, so that processing a map is deterministic.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 const (
@@ -162,7 +198,8 @@ func (u *UserDefinedDataType) UnmarshalJSON(data []byte) error {
 		u.Sealed = !boolVal
 	}
 
-	for name, property := range aux.Properties {
+	for _, name := range sortedKeys(aux.Properties) {
+		property := aux.Properties[name]
 		property.Name = name
 		u.Properties = append(u.Properties, property)
 	}
@@ -224,11 +261,6 @@ func unmarshalExportedVariables(data []byte) (map[string]string, error) {
 //
 // The slices are then sorted by name.
 func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Complexity due to handling multiple template sections (parameters, variables, functions, etc.)
-	type function struct {
-		Namespace string                         `json:"namespace"`
-		Functions map[string]UserDefinedFunction `json:"members"`
-	}
-
 	// copyOperation represents a copy operation in the variables section of a Bicep file
 	type copyOperation struct {
 		Name  string `json:"name"`
@@ -248,7 +280,7 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 		DataTypes  map[string]UserDefinedDataType `json:"definitions"`
 		Variables  map[string]any                 `json:"variables"`
 		Outputs    map[string]Output              `json:"outputs"`
-		Functions  []function                     `json:"functions"`
+		Functions  []functionNamespace            `json:"functions"`
 		Imports    map[string]extension           `json:"imports"`
 		*Alias
 	}{
@@ -279,7 +311,8 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 		}
 
 		// Process regular variables
-		for name, value := range aux.Variables {
+		for _, name := range sortedKeys(aux.Variables) {
+			value := aux.Variables[name]
 			if name == "copy" || strings.HasPrefix(name, "$fxv#") {
 				continue
 			}
@@ -311,36 +344,27 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 	}
 
 	// Process parameters
-	for name, param := range aux.Parameters {
+	for _, name := range sortedKeys(aux.Parameters) {
+		param := aux.Parameters[name]
 		param.Name = name
 		t.Parameters = append(t.Parameters, param)
 	}
 
 	// Process data types
-	for name, dataType := range aux.DataTypes {
-		// Imported types are emitted under a compiler namespace (e.g. "_1.sizeT" for "import * as shared").
-		if dataType.Metadata.ImportedSource() != "" {
-			name = TrimImportNamespace(name)
-		}
-		dataType.Name = name
-		t.UserDefinedDataTypes = append(t.UserDefinedDataTypes, dataType)
-	}
+	t.addDataTypes(aux.DataTypes)
 
 	// Process functions
-	for _, function := range aux.Functions {
-		for name, userDefinedFunction := range function.Functions {
-			userDefinedFunction.Name = name
-			t.UserDefinedFunctions = append(t.UserDefinedFunctions, userDefinedFunction)
-		}
-	}
+	t.addFunctions(aux.Functions)
 
 	// Process extensions
-	for alias, ext := range aux.Imports {
+	for _, alias := range sortedKeys(aux.Imports) {
+		ext := aux.Imports[alias]
 		t.Extensions = append(t.Extensions, Extension{Alias: alias, Provider: ext.Provider, Version: ext.Version})
 	}
 
 	// Process outputs
-	for name, output := range aux.Outputs {
+	for _, name := range sortedKeys(aux.Outputs) {
+		output := aux.Outputs[name]
 		output.Name = name
 		t.Outputs = append(t.Outputs, output)
 	}
@@ -349,4 +373,57 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 	t.Sort()
 
 	return nil
+}
+
+// addDataTypes appends the definitions to the template's user defined data types.
+//
+// Imported types are emitted under a compiler namespace (e.g. "_1.sizeT" for "import * as shared"), which is
+// stripped from their name only if that leaves the name unique among all definitions: a local "sizeT" and an
+// imported "_1.sizeT", or "_1.sizeT" and "_2.sizeT", stay distinct. The renamed definitions are recorded in
+// DefinitionNames so that references to them can be rendered with the same name.
+func (t *Template) addDataTypes(definitions map[string]UserDefinedDataType) {
+	keys := sortedKeys(definitions)
+	bare := make([]string, len(keys))
+	for i, key := range keys {
+		bare[i] = key
+		if definitions[key].Metadata.ImportedSource() != "" {
+			bare[i] = TrimImportNamespace(key)
+		}
+	}
+
+	for i, name := range displayNames(keys, bare) {
+		dataType := definitions[keys[i]]
+		dataType.Name = name
+		t.UserDefinedDataTypes = append(t.UserDefinedDataTypes, dataType)
+		if name != keys[i] {
+			if t.DefinitionNames == nil {
+				t.DefinitionNames = make(map[string]string)
+			}
+			t.DefinitionNames[keys[i]] = name
+		}
+	}
+}
+
+// addFunctions appends the functions (grouped by namespace) to the template's user defined functions.
+//
+// Functions imported through a wildcard import live in a compiler namespace (e.g. "_1"). They are named
+// after the function alone, unless another function has the same name, in which case they are named "<namespace>.<name>".
+func (t *Template) addFunctions(namespaces []functionNamespace) {
+	var full, bare []string
+	var functions []UserDefinedFunction
+	for _, namespace := range namespaces {
+		for _, name := range sortedKeys(namespace.Functions) {
+			qualified := name
+			if importNamespaceRegex.MatchString(namespace.Namespace + ".") {
+				qualified = namespace.Namespace + "." + name
+			}
+			full, bare = append(full, qualified), append(bare, name)
+			functions = append(functions, namespace.Functions[name])
+		}
+	}
+
+	for i, name := range displayNames(full, bare) {
+		functions[i].Name = name
+		t.UserDefinedFunctions = append(t.UserDefinedFunctions, functions[i])
+	}
 }

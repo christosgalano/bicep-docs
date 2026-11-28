@@ -336,25 +336,81 @@ func assertTable(t *testing.T, got, wantHeader string, wantRows, wantNoHeader []
 
 func Test_extractType_importNamespace(t *testing.T) {
 	ref := func(s string) *string { return &s }
+	names := map[string]string{"_1.sizeT": "sizeT"}
 	tests := []struct {
 		name  string
 		t     string
 		items *types.Items
+		names map[string]string
 		want  string
 	}{
 		{name: "local_ref", t: "#/definitions/localT", want: "localT (uddt)"},
 		{name: "named_import_ref", t: "#/definitions/tagsT", want: "tagsT (uddt)"},
-		{name: "wildcard_import_ref", t: "#/definitions/_1.sizeT", want: "sizeT (uddt)"},
-		{name: "wildcard_import_items_ref", t: "array", items: &types.Items{Ref: ref("#/definitions/_1.sizeT")}, want: "sizeT[] (uddt)"},
+		{name: "renamed_wildcard_import_ref", t: "#/definitions/_1.sizeT", names: names, want: "sizeT (uddt)"},
+		{name: "renamed_wildcard_import_items_ref", t: "array", items: &types.Items{Ref: ref("#/definitions/_1.sizeT")}, names: names, want: "sizeT[] (uddt)"},
+		{name: "not_renamed_wildcard_import_ref", t: "#/definitions/_1.sizeT", want: "_1.sizeT (uddt)"},
+		{name: "not_renamed_wildcard_import_items_ref", t: "array", items: &types.Items{Ref: ref("#/definitions/_1.sizeT")}, want: "_1.sizeT[] (uddt)"},
+		{name: "local_ref_with_names", t: "#/definitions/sizeT", names: map[string]string{"_2.other": "other"}, want: "sizeT (uddt)"},
 		{name: "local_items_ref", t: "array", items: &types.Items{Ref: ref("#/definitions/localT")}, want: "localT[] (uddt)"},
 		{name: "primitive", t: "string", want: "string"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := extractType(tt.t, tt.items); got != tt.want {
+			if got := extractType(tt.t, tt.items, tt.names); got != tt.want {
 				t.Errorf("extractType() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func Test_generateUserDefinedDataTypesSection_importNameCollision(t *testing.T) {
+	// A local "sizeT" and a wildcard-imported "_1.sizeT" are two distinct types and must stay distinguishable.
+	input := []byte(`{
+		"definitions": {
+			"sizeT": {"type": "object"},
+			"_1.sizeT": {"type": "string", "metadata": {"__bicep_imported_from!": {"sourceTemplate": "shared.bicep"}}},
+			"_1.tagsT": {"type": "object", "metadata": {"__bicep_imported_from!": {"sourceTemplate": "shared.bicep"}}}
+		},
+		"parameters": {
+			"local": {"$ref": "#/definitions/sizeT"},
+			"shared": {"$ref": "#/definitions/_1.sizeT"},
+			"tags": {"$ref": "#/definitions/_1.tagsT"}
+		}
+	}`)
+
+	var first string
+	for i := range 20 {
+		var template types.Template
+		if err := template.UnmarshalJSON(input); err != nil {
+			t.Fatal(err)
+		}
+		uddts, err := generateUserDefinedDataTypesSection(&template, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params, err := generateParametersSection(&template, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := uddts + params
+		if i == 0 {
+			first = got
+		} else if got != first {
+			t.Fatalf("run %d is not deterministic:\n%s\n---\n%s", i, got, first)
+		}
+	}
+
+	for _, row := range []string{
+		"| _1.sizeT | string |",
+		"| sizeT | object |",
+		"| tagsT | object |",
+		"| local | Required | sizeT (uddt) |",
+		"| shared | Required | _1.sizeT (uddt) |",
+		"| tags | Required | tagsT (uddt) |",
+	} {
+		if !strings.Contains(first, row) {
+			t.Errorf("row %q not found in:\n%s", row, first)
+		}
 	}
 }
 
@@ -379,7 +435,7 @@ func Test_extractType_resourceDerived(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := extractType(tt.t, tt.items); got != tt.want {
+			if got := extractType(tt.t, tt.items, nil); got != tt.want {
 				t.Errorf("extractType() = %q, want %q", got, tt.want)
 			}
 		})

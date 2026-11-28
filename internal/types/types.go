@@ -339,6 +339,10 @@ type Template struct {
 	Variables            []Variable            `json:"-"`
 	Outputs              []Output              `json:"-"`
 	Metadata             *Metadata             `json:"metadata"`
+	// DefinitionNames maps the original name of a definition (the key under "definitions", e.g. "_1.sizeT")
+	// to the name it is displayed under (e.g. "sizeT") for the definitions whose compiler namespace was stripped.
+	// It is nil if no definition was renamed. References to definitions that are not listed keep their original name.
+	DefinitionNames map[string]string `json:"-"`
 }
 
 // Section is an enum that represents the different sections of the generated Markdown file.

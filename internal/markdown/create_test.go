@@ -935,7 +935,8 @@ func TestCreateFile(t *testing.T) {
 			args: args{
 				filename: "imports.md",
 				template: &types.Template{
-					FileName: "test.bicep",
+					FileName:        "test.bicep",
+					DefinitionNames: map[string]string{"_1.settingsT": "settingsT", "_1.sizeT": "sizeT"},
 					Parameters: []types.Parameter{
 						{Name: "settings", Type: "#/definitions/_1.settingsT", Metadata: localMetadata("Shared settings.")},
 						{Name: "size", Type: "#/definitions/_1.sizeT", DefaultValue: "small", Metadata: localMetadata("Size of the deployment.")},
