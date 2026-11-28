@@ -71,6 +71,20 @@ func Test_loadConfig(t *testing.T) {
 			},
 			expectedPath: configFixture("absolute_paths.yaml"),
 		},
+		{
+			name:         "empty_input_stays_empty",
+			path:         configFixture("empty_input.yaml"),
+			explicit:     true,
+			expected:     &fileConfig{Input: strPtr("")},
+			expectedPath: configFixture("empty_input.yaml"),
+		},
+		{
+			name:         "empty_output_is_not_set",
+			path:         configFixture("empty_output.yaml"),
+			explicit:     true,
+			expected:     &fileConfig{},
+			expectedPath: configFixture("empty_output.yaml"),
+		},
 		{name: "empty_file", path: configFixture("empty.yaml"), explicit: true, expected: &fileConfig{}, expectedPath: configFixture("empty.yaml")},
 		{
 			name:              "unknown_key",
@@ -173,6 +187,7 @@ func parseFlags(t *testing.T, args ...string) *pflag.FlagSet {
 }
 
 func Test_resolveOptions(t *testing.T) {
+	inputDir := t.TempDir()
 	allSections, err := computeSectionDifference(defaultSections, "")
 	if err != nil {
 		t.Fatalf("failed to compute default sections: %v", err)
@@ -239,6 +254,46 @@ func Test_resolveOptions(t *testing.T) {
 			args:     nil,
 			cfg:      &fileConfig{Input: strPtr("in")},
 			expected: defaults,
+		},
+		{
+			name: "config_input_file_defaults_output_next_to_it",
+			args: nil,
+			cfg:  &fileConfig{Input: strPtr(filepath.Join("sub", "main.bicep"))},
+			expected: with(func(s *settings) {
+				s.input, s.output = filepath.Join("sub", "main.bicep"), filepath.Join("sub", "README.md")
+			}),
+		},
+		{
+			name: "config_input_directory_keeps_default_output",
+			args: nil,
+			cfg:  &fileConfig{Input: strPtr(inputDir)},
+			expected: with(func(s *settings) {
+				s.input = inputDir
+			}),
+		},
+		{
+			name: "config_input_with_output_flag",
+			args: []string{"-o", "out.md"},
+			cfg:  &fileConfig{Input: strPtr(filepath.Join("sub", "main.bicep"))},
+			expected: with(func(s *settings) {
+				s.input, s.output = filepath.Join("sub", "main.bicep"), "out.md"
+			}),
+		},
+		{
+			name: "config_input_with_config_output",
+			args: nil,
+			cfg:  &fileConfig{Input: strPtr(filepath.Join("sub", "main.bicep")), Output: strPtr("docs.md")},
+			expected: with(func(s *settings) {
+				s.input, s.output = filepath.Join("sub", "main.bicep"), "docs.md"
+			}),
+		},
+		{
+			name: "flag_input_with_config_keeps_default_output",
+			args: []string{"-i", filepath.Join("flag", "main.bicep")},
+			cfg:  &fileConfig{Input: strPtr(filepath.Join("sub", "main.bicep"))},
+			expected: with(func(s *settings) {
+				s.input = filepath.Join("flag", "main.bicep")
+			}),
 		},
 		{
 			name: "check_is_flag_only",
@@ -343,6 +398,7 @@ func Test_resolveOptions(t *testing.T) {
 			expectedError: types.ErrInvalidMode,
 		},
 		{name: "missing_input", args: nil, cfg: &fileConfig{}, expectedError: ErrMissingInput},
+		{name: "empty_config_input", args: nil, cfg: &fileConfig{Input: strPtr("")}, expectedError: ErrMissingInput},
 		{name: "missing_input_no_config", args: nil, cfg: nil, expectedError: ErrMissingInput},
 	}
 
@@ -427,6 +483,56 @@ func Test_prepare(t *testing.T) {
 			expectedOut:  filepath.Join("conf", "docs", "OUT.md"),
 			expectedPath: filepath.Join("conf", "cfg.yaml"),
 			expectedMode: types.ModeAuto,
+		},
+		{
+			name:         "config_input_file_default_output_next_to_input",
+			files:        map[string]string{"conf/cfg.yaml": "input: src/main.bicep\n"},
+			args:         []string{"-c", "conf/cfg.yaml"},
+			expectedIn:   filepath.Join("conf", "src", "main.bicep"),
+			expectedOut:  filepath.Join("conf", "src", "README.md"),
+			expectedPath: filepath.Join("conf", "cfg.yaml"),
+			expectedMode: types.ModeAuto,
+		},
+		{
+			name:         "config_input_directory_default_output_unchanged",
+			files:        map[string]string{"conf/cfg.yaml": "input: src\n", "conf/src/main.bicep": ""},
+			args:         []string{"-c", "conf/cfg.yaml"},
+			expectedIn:   filepath.Join("conf", "src"),
+			expectedOut:  "README.md",
+			expectedPath: filepath.Join("conf", "cfg.yaml"),
+			expectedMode: types.ModeAuto,
+		},
+		{
+			name:         "config_input_file_with_output_flag",
+			files:        map[string]string{"conf/cfg.yaml": "input: src/main.bicep\n"},
+			args:         []string{"-c", "conf/cfg.yaml", "-o", "docs/OUT.md"},
+			expectedIn:   filepath.Join("conf", "src", "main.bicep"),
+			expectedOut:  filepath.Join("docs", "OUT.md"),
+			expectedPath: filepath.Join("conf", "cfg.yaml"),
+			expectedMode: types.ModeAuto,
+		},
+		{
+			name:         "config_empty_output_is_not_set",
+			files:        map[string]string{"conf/cfg.yaml": "input: src/main.bicep\noutput: \"\"\n"},
+			args:         []string{"-c", "conf/cfg.yaml"},
+			expectedIn:   filepath.Join("conf", "src", "main.bicep"),
+			expectedOut:  filepath.Join("conf", "src", "README.md"),
+			expectedPath: filepath.Join("conf", "cfg.yaml"),
+			expectedMode: types.ModeAuto,
+		},
+		{
+			name:         "config_empty_output_with_directory_input",
+			files:        map[string]string{"conf/cfg.yaml": "input: src\noutput: \"\"\n", "conf/src/main.bicep": ""},
+			args:         []string{"-c", "conf/cfg.yaml"},
+			expectedIn:   filepath.Join("conf", "src"),
+			expectedOut:  "README.md",
+			expectedPath: filepath.Join("conf", "cfg.yaml"),
+			expectedMode: types.ModeAuto,
+		},
+		{
+			name:          "config_empty_input",
+			files:         map[string]string{".bicep-docs.yaml": "input: \"\"\n"},
+			expectedError: ErrMissingInput,
 		},
 		{name: "explicit_config_missing", args: []string{"-c", "nope.yaml", "-i", "in"}, expectedError: ErrConfigNotFound},
 		{

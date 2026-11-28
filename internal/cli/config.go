@@ -92,9 +92,14 @@ func parseConfig(data []byte) (*fileConfig, error) {
 }
 
 // resolvePaths makes relative input and output paths relative to dir (the config file's directory).
+// An empty path means "not set", not the directory of the config file: an empty input stays empty
+// (and is reported as missing) and an empty output is dropped, so that the default output applies.
 func (c *fileConfig) resolvePaths(dir string) {
+	if c.Output != nil && *c.Output == "" {
+		c.Output = nil
+	}
 	for _, p := range []*string{c.Input, c.Output} {
-		if p != nil && !filepath.IsAbs(*p) {
+		if p != nil && *p != "" && !filepath.IsAbs(*p) {
 			*p = filepath.Join(dir, *p)
 		}
 	}
@@ -203,6 +208,10 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 		return settings{}, ErrMissingInput
 	}
 
+	if cfg.Input != nil && !r.changed("input") && cfg.Output == nil && !r.changed("output") {
+		s.output = defaultOutputFor(s.input)
+	}
+
 	var err error
 	if s.opts.Sections, err = resolveSections(r, cfg); err != nil {
 		return settings{}, err
@@ -211,6 +220,16 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 		return settings{}, err
 	}
 	return s, nil
+}
+
+// defaultOutputFor returns the default output file for an input that comes from the config file:
+// README.md in the directory of the input file, so that it cannot overwrite a README.md elsewhere
+// (such as the one in the repository root). A directory input ignores the output, so it keeps the plain default.
+func defaultOutputFor(input string) string {
+	if info, err := os.Stat(input); err == nil && info.IsDir() {
+		return defaultOutput
+	}
+	return filepath.Join(filepath.Dir(input), defaultOutput)
 }
 
 // resolveSections determines the final list of sections to include in the output.

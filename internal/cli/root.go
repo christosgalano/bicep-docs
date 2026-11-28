@@ -15,6 +15,7 @@ import (
 
 // CLI constants.
 const (
+	defaultOutput   = "README.md"
 	defaultSections = "description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs"
 )
 
@@ -34,7 +35,9 @@ func newRootCmd() *cobra.Command {
 
 It parses Bicep files or directories to produce Markdown documentation. For directories,
 it processes all main.bicep files, creating README.md in each directory containing a main.bicep file.
-For single Bicep files, it generates a README.md in the same directory unless an output path is specified.
+For a single Bicep file, it generates the file given by --output (or the config file's output key). Without one,
+the default is README.md in the current directory, or, if the input file comes from the config file, README.md
+in the directory of that input file.
 
 Settings can also be provided in a YAML config file (--config, or .bicep-docs.yaml / .bicep-docs.yml in
 the current directory). Flags set on the command line take precedence over the config file, which takes
@@ -101,7 +104,11 @@ func Execute() error {
 // after being merged with the config file.
 func registerFlags(flags *pflag.FlagSet) {
 	flags.StringP("input", "i", "", "input Bicep file or directory (required, here or in the config file)")
-	flags.StringP("output", "o", "README.md", "output Markdown file; ignored if input is a directory")
+	flags.StringP(
+		"output", "o", defaultOutput,
+		"output Markdown file; ignored if input is a directory; "+
+			"default: README.md in the current directory (in the input file's directory if the input comes from the config file)",
+	)
 	flags.StringP("config", "c", "", "config file (YAML); defaults to .bicep-docs.yaml or .bicep-docs.yml in the current directory, if present")
 	flags.BoolP("verbose", "V", false, "verbose output")
 	flags.StringP(
