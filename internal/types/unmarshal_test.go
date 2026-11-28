@@ -1,6 +1,7 @@
 package types
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -292,5 +293,195 @@ func TestTemplate_UnmarshalJSON_ExportedVariablesError(t *testing.T) {
 	var template Template
 	if err := template.UnmarshalJSON(input); err == nil {
 		t.Error("UnmarshalJSON() error = nil, want non-nil for malformed exported variables metadata")
+	}
+}
+
+func TestMetadata_ImportedSource(t *testing.T) {
+	tests := []struct {
+		name     string
+		metadata *Metadata
+		want     string
+	}{
+		{name: "nil_metadata", metadata: nil, want: ""},
+		{name: "no_import_marker", metadata: &Metadata{}, want: ""},
+		{name: "imported", metadata: &Metadata{ImportedFrom: &ImportedFrom{SourceTemplate: "types.bicep"}}, want: "types.bicep"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.metadata.ImportedSource(); got != tt.want {
+				t.Errorf("ImportedSource() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUserDefinedDataType_UnmarshalJSON_ImportedFrom(t *testing.T) {
+	tests := []struct {
+		name           string
+		input          []byte
+		expectedSource string
+	}{
+		{
+			name: "imported_type",
+			input: []byte(`{
+				"type": "object",
+				"properties": {},
+				"additionalProperties": {"type": "string"},
+				"metadata": {
+					"description": "shared tag type",
+					"__bicep_imported_from!": {"sourceTemplate": "types.bicep"}
+				}
+			}`),
+			expectedSource: "types.bicep",
+		},
+		{
+			name: "local_type",
+			input: []byte(`{
+				"type": "object",
+				"properties": {"name": {"type": "string"}},
+				"metadata": {"description": "a local type"}
+			}`),
+			expectedSource: "",
+		},
+		{
+			name:           "no_metadata",
+			input:          []byte(`{"type": "string"}`),
+			expectedSource: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var uddt UserDefinedDataType
+			if err := uddt.UnmarshalJSON(tt.input); err != nil {
+				t.Fatalf("UnmarshalJSON() error = %v", err)
+			}
+			if got := uddt.Metadata.ImportedSource(); got != tt.expectedSource {
+				t.Errorf("ImportedSource: got %q, want %q", got, tt.expectedSource)
+			}
+		})
+	}
+}
+
+func TestTemplate_UnmarshalJSON_ImportedFrom(t *testing.T) {
+	// Real compiled output: a named import (tagsT, prefixName) and a wildcard import (shared.sizeT, shared.suffixName).
+	input := []byte(`{
+		"definitions": {
+			"localT": {"type": "object", "properties": {"name": {"type": "string"}}, "metadata": {"description": "A local type."}},
+			"_1.sizeT": {
+				"type": "string",
+				"allowedValues": ["large", "small"],
+				"metadata": {"description": "Shared size type.", "__bicep_imported_from!": {"sourceTemplate": "imports_types.bicep"}}
+			},
+			"tagsT": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": {"type": "string"},
+				"metadata": {"description": "Shared tag type.", "__bicep_imported_from!": {"sourceTemplate": "imports_types.bicep"}}
+			}
+		},
+		"functions": [
+			{"namespace": "__bicep", "members": {
+				"localFn": {"parameters": [], "output": {"type": "string", "value": "x"}, "metadata": {"description": "A local function."}},
+				"prefixName": {
+					"parameters": [{"type": "string", "name": "name"}],
+					"output": {"type": "string", "value": "x"},
+					"metadata": {"description": "Prefixes a name.", "__bicep_imported_from!": {"sourceTemplate": "imports_types.bicep"}}
+				}
+			}},
+			{"namespace": "_1", "members": {
+				"suffixName": {
+					"parameters": [{"type": "string", "name": "name"}],
+					"output": {"type": "string", "value": "x"},
+					"metadata": {"description": "Suffixes a name.", "__bicep_imported_from!": {"sourceTemplate": "imports_types.bicep"}}
+				}
+			}}
+		]
+	}`)
+
+	var template Template
+	if err := template.UnmarshalJSON(input); err != nil {
+		t.Fatalf("UnmarshalJSON() error = %v", err)
+	}
+
+	gotTypes := map[string]string{}
+	for i := range template.UserDefinedDataTypes {
+		gotTypes[template.UserDefinedDataTypes[i].Name] = template.UserDefinedDataTypes[i].Metadata.ImportedSource()
+	}
+	wantTypes := map[string]string{"localT": "", "sizeT": "imports_types.bicep", "tagsT": "imports_types.bicep"}
+	if !reflect.DeepEqual(gotTypes, wantTypes) {
+		t.Errorf("UDDT sources: got %v, want %v", gotTypes, wantTypes)
+	}
+
+	gotFunctions := map[string]string{}
+	for i := range template.UserDefinedFunctions {
+		gotFunctions[template.UserDefinedFunctions[i].Name] = template.UserDefinedFunctions[i].Metadata.ImportedSource()
+	}
+	wantFunctions := map[string]string{"localFn": "", "prefixName": "imports_types.bicep", "suffixName": "imports_types.bicep"}
+	if !reflect.DeepEqual(gotFunctions, wantFunctions) {
+		t.Errorf("UDF sources: got %v, want %v", gotFunctions, wantFunctions)
+	}
+}
+
+func TestTrimImportNamespace(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "wildcard_namespace", input: "_1.sizeT", want: "sizeT"},
+		{name: "multi_digit_namespace", input: "_12.sizeT", want: "sizeT"},
+		{name: "plain_name", input: "sizeT", want: "sizeT"},
+		{name: "underscore_name_without_dot", input: "_1sizeT", want: "_1sizeT"},
+		{name: "underscore_only_name", input: "_sizeT", want: "_sizeT"},
+		{name: "namespace_not_at_start", input: "a_1.sizeT", want: "a_1.sizeT"},
+		{name: "empty", input: "", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := TrimImportNamespace(tt.input); got != tt.want {
+				t.Errorf("TrimImportNamespace(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTemplate_UnmarshalJSON_ImportedNamespaceStripped(t *testing.T) {
+	// Real compiled output: a wildcard import (import * as shared) is emitted under the compiler namespace "_1".
+	// Only the definition names of imported types are stripped; $ref values are kept as emitted
+	// (they are normalized when rendered) and local names are never touched.
+	input := []byte(`{
+		"definitions": {
+			"localT": {
+				"type": "object",
+				"properties": {
+					"size": {"$ref": "#/definitions/_1.sizeT"},
+					"sizes": {"type": "array", "items": {"$ref": "#/definitions/_1.sizeT"}}
+				}
+			},
+			"_1.sizeT": {
+				"type": "string",
+				"metadata": {"__bicep_imported_from!": {"sourceTemplate": "imports_types.bicep"}}
+			},
+			"_2.unmarked": {"type": "string"}
+		},
+		"parameters": {"size": {"$ref": "#/definitions/_1.sizeT"}}
+	}`)
+
+	var template Template
+	if err := template.UnmarshalJSON(input); err != nil {
+		t.Fatalf("UnmarshalJSON() error = %v", err)
+	}
+
+	var gotNames []string
+	for i := range template.UserDefinedDataTypes {
+		gotNames = append(gotNames, template.UserDefinedDataTypes[i].Name)
+	}
+	wantNames := []string{"_2.unmarked", "localT", "sizeT"}
+	if !reflect.DeepEqual(gotNames, wantNames) {
+		t.Errorf("UDDT names: got %v, want %v", gotNames, wantNames)
+	}
+
+	if got := template.Parameters[0].Type; got != "#/definitions/_1.sizeT" {
+		t.Errorf("parameter type: got %q, want %q", got, "#/definitions/_1.sizeT")
 	}
 }

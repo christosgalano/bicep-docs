@@ -290,6 +290,40 @@ func yesOrEmpty(flag bool) string {
 	return ""
 }
 
+// sourceHeader is the header of the column that shows the template a user-defined type or function was imported from.
+const sourceHeader = "Source"
+
+// Positions of the "Source" column: after "Description" in the UDDT table (Name, Type, Description) and the UDF table (Name, Description).
+const (
+	sourceColumnIndexUDDT = 3
+	sourceColumnIndexUDF  = 2
+)
+
+// hasImportedItems reports whether at least one of the given metadata items marks an imported type or function.
+func hasImportedItems(metadata []*types.Metadata) bool {
+	for _, m := range metadata {
+		if m.ImportedSource() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// formatImportedSource renders the template an item was imported from as inline code.
+// It returns an empty string for items that are not imported.
+func formatImportedSource(metadata *types.Metadata) string {
+	source := metadata.ImportedSource()
+	if source == "" {
+		return ""
+	}
+	return "`" + source + "`"
+}
+
+// insertAt returns a copy of items with value inserted at the given index.
+func insertAt(items []string, index int, value string) []string {
+	return append(items[:index:index], append([]string{value}, items[index:]...)...)
+}
+
 // formatBicepExpression formats a Bicep expression for display inside a markdown table cell.
 // Non-empty expressions are rendered as inline code with pipe characters escaped,
 // so that expressions containing "||" do not break the table layout.
@@ -473,6 +507,16 @@ func generateUserDefinedDataTypesSection(template *types.Template, showAllDecora
 		headers = []string{"Name", "Type", "Description", "Properties"}
 	}
 
+	// A "Source" column is added after "Description" if at least one data type is imported.
+	dataTypeMetadata := make([]*types.Metadata, len(template.UserDefinedDataTypes))
+	for i := range template.UserDefinedDataTypes {
+		dataTypeMetadata[i] = template.UserDefinedDataTypes[i].Metadata
+	}
+	showSource := hasImportedItems(dataTypeMetadata)
+	if showSource {
+		headers = insertAt(headers, sourceColumnIndexUDDT, sourceHeader)
+	}
+
 	rows := make([][]string, len(template.UserDefinedDataTypes))
 
 	for i, dataType := range template.UserDefinedDataTypes {
@@ -520,6 +564,9 @@ func generateUserDefinedDataTypesSection(template *types.Template, showAllDecora
 			row = []string{dataType.Name, extractType(dataType.Type, dataType.Items), description, propertiesColumn}
 		}
 
+		if showSource {
+			row = insertAt(row, sourceColumnIndexUDDT, formatImportedSource(dataType.Metadata))
+		}
 		rows[i] = row
 	}
 
@@ -607,6 +654,16 @@ func generateUserDefinedFunctionsSection(template *types.Template, showAllDecora
 		headers = []string{"Name", "Description", "Exportable", "Output Type"}
 	}
 
+	// A "Source" column is added after "Description" if at least one function is imported.
+	functionMetadata := make([]*types.Metadata, len(template.UserDefinedFunctions))
+	for i := range template.UserDefinedFunctions {
+		functionMetadata[i] = template.UserDefinedFunctions[i].Metadata
+	}
+	showSource := hasImportedItems(functionMetadata)
+	if showSource {
+		headers = insertAt(headers, sourceColumnIndexUDF, sourceHeader)
+	}
+
 	rows := make([][]string, len(template.UserDefinedFunctions))
 
 	for i, function := range template.UserDefinedFunctions {
@@ -614,6 +671,9 @@ func generateUserDefinedFunctionsSection(template *types.Template, showAllDecora
 		row := []string{
 			function.Name,
 			extractDescription(function.Metadata),
+		}
+		if showSource {
+			row = append(row, formatImportedSource(function.Metadata))
 		}
 
 		// Add Exportable column if flag is enabled
@@ -759,7 +819,8 @@ func readFileContent(filename string) (string, error) {
 }
 
 // extractType extracts the type from a type string.
-// If the type is a user defined data type, it returns the name of it.
+// If the type is a user defined data type, it returns the name of it
+// (without the compiler namespace of wildcard-imported types, e.g. "_1.sizeT" becomes "sizeT").
 // If the type is array and items are provided, it returns the proper array type notation.
 // Secure ARM types encode the security flag in the display string itself.
 func extractType(t string, items *types.Items) string {
@@ -773,7 +834,7 @@ func extractType(t string, items *types.Items) string {
 	// Handle UDDTs
 	if strings.HasPrefix(t, "#/definitions/") {
 		split := strings.Split(t, "/")
-		return split[len(split)-1] + " (uddt)"
+		return types.TrimImportNamespace(split[len(split)-1]) + " (uddt)"
 	}
 
 	// Handle arrays with item type info
@@ -788,7 +849,7 @@ func extractType(t string, items *types.Items) string {
 			ref := *items.Ref
 			if strings.HasPrefix(ref, "#/definitions/") {
 				split := strings.Split(ref, "/")
-				return split[len(split)-1] + "[] (uddt)"
+				return types.TrimImportNamespace(split[len(split)-1]) + "[] (uddt)"
 			}
 			return ref + "[]"
 		}

@@ -1,12 +1,23 @@
 package types
 
 import (
+	"regexp"
 	"strings"
 
 	jsoniter "github.com/json-iterator/go"
 )
 
 var json = jsoniter.ConfigCompatibleWithStandardLibrary
+
+// importNamespaceRegex matches the compiler-generated namespace (e.g. "_1.") that prefixes the definitions
+// of types imported through a wildcard import (import * as alias from '...').
+var importNamespaceRegex = regexp.MustCompile(`^_\d+\.`)
+
+// TrimImportNamespace removes the compiler-generated namespace prefix (e.g. "_1.") from a definition name.
+// Bicep identifiers cannot contain dots, so a name with such a prefix always denotes an imported type.
+func TrimImportNamespace(name string) string {
+	return importNamespaceRegex.ReplaceAllString(name, "")
+}
 
 const (
 	secureStringType = "securestring"
@@ -278,6 +289,10 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 
 	// Process data types
 	for name, dataType := range aux.DataTypes {
+		// Imported types are emitted under a compiler namespace (e.g. "_1.sizeT" for "import * as shared").
+		if dataType.Metadata.ImportedSource() != "" {
+			name = TrimImportNamespace(name)
+		}
 		dataType.Name = name
 		t.UserDefinedDataTypes = append(t.UserDefinedDataTypes, dataType)
 	}

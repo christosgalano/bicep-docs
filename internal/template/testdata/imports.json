@@ -1,0 +1,201 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "347837638602515307"
+    },
+    "name": "imports-test",
+    "description": "Template that exercises imported types and functions."
+  },
+  "definitions": {
+    "localT": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tags": {
+          "$ref": "#/definitions/tagsT"
+        },
+        "size": {
+          "$ref": "#/definitions/_1.sizeT"
+        },
+        "sizes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/_1.sizeT"
+          }
+        }
+      },
+      "metadata": {
+        "description": "A local type."
+      }
+    },
+    "_1.settingsT": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "type": "int",
+          "metadata": {
+            "description": "The port."
+          }
+        }
+      },
+      "metadata": {
+        "description": "Shared settings type.",
+        "__bicep_imported_from!": {
+          "sourceTemplate": "imports_types.bicep"
+        }
+      }
+    },
+    "_1.sizeT": {
+      "type": "string",
+      "allowedValues": [
+        "large",
+        "small"
+      ],
+      "metadata": {
+        "description": "Shared size type.",
+        "__bicep_imported_from!": {
+          "sourceTemplate": "imports_types.bicep"
+        }
+      }
+    },
+    "tagsT": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Shared tag type.",
+        "__bicep_imported_from!": {
+          "sourceTemplate": "imports_types.bicep"
+        }
+      }
+    }
+  },
+  "functions": [
+    {
+      "namespace": "__bicep",
+      "members": {
+        "localFn": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[format('{0}!', parameters('value'))]"
+          },
+          "metadata": {
+            "description": "A local function."
+          }
+        },
+        "prefixName": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "name"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[format('x-{0}', parameters('name'))]"
+          },
+          "metadata": {
+            "description": "Prefixes a name.",
+            "__bicep_imported_from!": {
+              "sourceTemplate": "imports_types.bicep"
+            }
+          }
+        }
+      }
+    },
+    {
+      "namespace": "_1",
+      "members": {
+        "suffixName": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "name"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[format('{0}-x', parameters('name'))]"
+          },
+          "metadata": {
+            "description": "Suffixes a name.",
+            "__bicep_imported_from!": {
+              "sourceTemplate": "imports_types.bicep"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "parameters": {
+    "tags": {
+      "$ref": "#/definitions/tagsT",
+      "defaultValue": {},
+      "metadata": {
+        "description": "Resource tags."
+      }
+    },
+    "size": {
+      "$ref": "#/definitions/_1.sizeT",
+      "defaultValue": "small",
+      "metadata": {
+        "description": "Size of the deployment."
+      }
+    },
+    "local": {
+      "$ref": "#/definitions/localT",
+      "defaultValue": {
+        "name": "a",
+        "tags": {},
+        "size": "small",
+        "sizes": []
+      },
+      "metadata": {
+        "description": "A local value."
+      }
+    },
+    "settings": {
+      "$ref": "#/definitions/_1.settingsT",
+      "defaultValue": {
+        "port": 80
+      },
+      "metadata": {
+        "description": "Shared settings."
+      }
+    }
+  },
+  "resources": {},
+  "outputs": {
+    "prefixed": {
+      "type": "string",
+      "value": "[__bicep.prefixName('a')]"
+    },
+    "suffixed": {
+      "type": "string",
+      "value": "[_1.suffixName('b')]"
+    },
+    "localized": {
+      "type": "string",
+      "value": "[__bicep.localFn('c')]"
+    },
+    "sizeOut": {
+      "$ref": "#/definitions/_1.sizeT",
+      "value": "large"
+    }
+  }
+}

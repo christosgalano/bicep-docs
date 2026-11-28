@@ -31,6 +31,8 @@ func TestCreateFile(t *testing.T) {
 	stringType := "string"
 	positiveIntType := "#/definitions/positive_int"
 
+	importedRef := "#/definitions/_1.sizeT"
+
 	basicTemplate := &types.Template{
 		FileName: "test.bicep",
 		Modules: []types.Module{
@@ -889,6 +891,61 @@ func TestCreateFile(t *testing.T) {
 			},
 			wantErr:   false,
 			checkFile: "./testdata/batch_size.md",
+		},
+		{
+			name: "imported types and functions",
+			args: args{
+				filename: "imports.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Parameters: []types.Parameter{
+						{Name: "settings", Type: "#/definitions/_1.settingsT", Metadata: localMetadata("Shared settings.")},
+						{Name: "size", Type: "#/definitions/_1.sizeT", DefaultValue: "small", Metadata: localMetadata("Size of the deployment.")},
+					},
+					UserDefinedDataTypes: []types.UserDefinedDataType{
+						{
+							Name: "localT",
+							Type: "object",
+							Properties: []types.UserDefinedDataTypeProperty{
+								{Name: "size", Type: "#/definitions/_1.sizeT"},
+								{Name: "sizes", Type: "array", Items: &types.Items{Ref: &importedRef}},
+							},
+							Metadata: localMetadata("A local type."),
+						},
+						{
+							Name: "settingsT",
+							Type: "object",
+							Properties: []types.UserDefinedDataTypeProperty{
+								{Name: "port", Type: "int", Metadata: localMetadata("The port.")},
+							},
+							Metadata: importedMetadata("Shared settings type.", "types.bicep"),
+						},
+						{
+							Name:     "sizeT",
+							Type:     "string",
+							Metadata: importedMetadata("Shared size type.", "types.bicep"),
+						},
+					},
+					UserDefinedFunctions: []types.UserDefinedFunction{
+						{
+							Name:     "localFn",
+							Output:   types.Output{Type: "string"},
+							Metadata: localMetadata("A local function."),
+						},
+						{
+							Name:     "prefixName",
+							Output:   types.Output{Type: "string"},
+							Metadata: importedMetadata("Prefixes a name.", "types.bicep"),
+						},
+					},
+					Outputs: []types.Output{
+						{Name: "sizeOut", Type: "#/definitions/_1.sizeT"},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/imports.md",
 		},
 		{
 			name: "given path is a directory",

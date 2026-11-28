@@ -453,6 +453,43 @@ func TestParseTemplates(t *testing.T) {
 		},
 	}
 
+	importsMetadata := func(description string) *types.Metadata {
+		return &types.Metadata{Description: strPtr(description), ImportedFrom: &types.ImportedFrom{SourceTemplate: "imports_types.bicep"}}
+	}
+	importsTemplate := &types.Template{
+		FileName: "testdata/imports.bicep",
+		Parameters: []types.Parameter{
+			{
+				Name: "local", Type: "#/definitions/localT", Metadata: &types.Metadata{Description: strPtr("A local value.")},
+				DefaultValue: map[string]any{"name": "a", "tags": map[string]any{}, "size": "small", "sizes": []any{}},
+			},
+			{Name: "settings", Type: "#/definitions/_1.settingsT", DefaultValue: map[string]any{"port": float64(80)}, Metadata: &types.Metadata{Description: strPtr("Shared settings.")}},
+			{Name: "size", Type: "#/definitions/_1.sizeT", DefaultValue: "small", Metadata: &types.Metadata{Description: strPtr("Size of the deployment.")}},
+			{Name: "tags", Type: "#/definitions/tagsT", DefaultValue: map[string]any{}, Metadata: &types.Metadata{Description: strPtr("Resource tags.")}},
+		},
+		UserDefinedDataTypes: []types.UserDefinedDataType{
+			{Name: "settingsT", Metadata: importsMetadata("Shared settings type.")},
+			{Name: "sizeT", Metadata: importsMetadata("Shared size type.")},
+			{Name: "localT", Metadata: &types.Metadata{Description: strPtr("A local type.")}},
+			{Name: "tagsT", Metadata: importsMetadata("Shared tag type.")},
+		},
+		UserDefinedFunctions: []types.UserDefinedFunction{
+			{Name: "localFn", Metadata: &types.Metadata{Description: strPtr("A local function.")}},
+			{Name: "prefixName", Metadata: importsMetadata("Prefixes a name.")},
+			{Name: "suffixName", Metadata: importsMetadata("Suffixes a name.")},
+		},
+		Outputs: []types.Output{
+			{Name: "localized", Type: "string"},
+			{Name: "prefixed", Type: "string"},
+			{Name: "sizeOut", Type: "#/definitions/_1.sizeT"},
+			{Name: "suffixed", Type: "string"},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("imports-test"),
+			Description: strPtr("Template that exercises imported types and functions."),
+		},
+	}
+
 	type args struct {
 		bicepFile string
 		armFile   string
@@ -554,6 +591,15 @@ func TestParseTemplates(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "imports_template",
+			args: args{
+				bicepFile: "testdata/imports.bicep",
+				armFile:   "testdata/imports.json",
+			},
+			want:    importsTemplate,
+			wantErr: false,
+		},
+		{
 			name: "non_existent_template",
 			args: args{
 				bicepFile: "testdata/non-existent.bicep",
@@ -587,6 +633,7 @@ func TestParseTemplates(t *testing.T) {
 			compareVariables(t, got.Variables, tt.want.Variables)
 			compareOutputs(t, got.Outputs, tt.want.Outputs)
 			compareMetadata(t, got.Metadata, tt.want.Metadata)
+			compareImportedSources(t, got, tt.want)
 		})
 	}
 }
@@ -1425,6 +1472,36 @@ func compareMetadata(t *testing.T, got, want *types.Metadata) {
 			t.Errorf("Metadata.Description presence mismatch")
 		} else if got.Description != nil && *got.Description != *want.Description {
 			t.Errorf("Metadata.Description = %v, want %v", *got.Description, *want.Description)
+		}
+	}
+}
+
+// compareImportedSources compares the import source of the user-defined types and functions.
+// Templates whose expectation lists no user-defined types or functions are skipped.
+func compareImportedSources(t *testing.T, got, want *types.Template) {
+	t.Helper()
+	if len(want.UserDefinedDataTypes) > 0 {
+		gotSources, wantSources := map[string]string{}, map[string]string{}
+		for i := range got.UserDefinedDataTypes {
+			gotSources[got.UserDefinedDataTypes[i].Name] = got.UserDefinedDataTypes[i].Metadata.ImportedSource()
+		}
+		for i := range want.UserDefinedDataTypes {
+			wantSources[want.UserDefinedDataTypes[i].Name] = want.UserDefinedDataTypes[i].Metadata.ImportedSource()
+		}
+		if !reflect.DeepEqual(gotSources, wantSources) {
+			t.Errorf("UserDefinedDataTypes import sources = %v, want %v", gotSources, wantSources)
+		}
+	}
+	if len(want.UserDefinedFunctions) > 0 {
+		gotSources, wantSources := map[string]string{}, map[string]string{}
+		for i := range got.UserDefinedFunctions {
+			gotSources[got.UserDefinedFunctions[i].Name] = got.UserDefinedFunctions[i].Metadata.ImportedSource()
+		}
+		for i := range want.UserDefinedFunctions {
+			wantSources[want.UserDefinedFunctions[i].Name] = want.UserDefinedFunctions[i].Metadata.ImportedSource()
+		}
+		if !reflect.DeepEqual(gotSources, wantSources) {
+			t.Errorf("UserDefinedFunctions import sources = %v, want %v", gotSources, wantSources)
 		}
 	}
 }

@@ -19,10 +19,29 @@ import (
 // or a metadata item (metadata description = '...').
 //
 // The export flag can be set using the @export() annotation or the metadata item (metadata __bicep_export! = true).
+//
+// Imported user-defined types and functions carry the metadata item "__bicep_imported_from!",
+// which records the template they were imported from.
 type Metadata struct {
-	Name        *string `json:"name"`
-	Description *string `json:"description"`
-	Export      *bool   `json:"__bicep_export!,omitempty"`
+	Name         *string       `json:"name"`
+	Description  *string       `json:"description"`
+	Export       *bool         `json:"__bicep_export!,omitempty"`
+	ImportedFrom *ImportedFrom `json:"__bicep_imported_from!,omitempty"`
+}
+
+// ImportedFrom is a struct that contains the origin of an imported user-defined type or function.
+// SourceTemplate is the template the item was imported from (e.g. "types.bicep").
+type ImportedFrom struct {
+	SourceTemplate string `json:"sourceTemplate"`
+}
+
+// ImportedSource returns the template the item was imported from.
+// It returns an empty string if the metadata is nil or the item is not imported.
+func (m *Metadata) ImportedSource() string {
+	if m == nil || m.ImportedFrom == nil {
+		return ""
+	}
+	return m.ImportedFrom.SourceTemplate
 }
 
 // Items represents the array item type information.

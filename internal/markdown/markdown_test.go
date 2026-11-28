@@ -209,3 +209,151 @@ func Test_generateModulesSection(t *testing.T) {
 		})
 	}
 }
+
+func importedMetadata(description, source string) *types.Metadata {
+	return &types.Metadata{Description: &description, ImportedFrom: &types.ImportedFrom{SourceTemplate: source}}
+}
+
+func localMetadata(description string) *types.Metadata {
+	return &types.Metadata{Description: &description}
+}
+
+func Test_generateUserDefinedDataTypesSection_source(t *testing.T) {
+	tests := []struct {
+		name              string
+		dataTypes         []types.UserDefinedDataType
+		showAllDecorators bool
+		wantHeader        string
+		wantRows          []string
+		wantNoHeader      []string
+	}{
+		{
+			name:         "no_imported_source_column_omitted",
+			dataTypes:    []types.UserDefinedDataType{{Name: "localT", Type: "string", Metadata: localMetadata("Local.")}},
+			wantHeader:   "| Name | Type | Description | Properties |",
+			wantRows:     []string{"| localT | string | Local. |  |"},
+			wantNoHeader: []string{"Source"},
+		},
+		{
+			name: "imported_source_column_shown",
+			dataTypes: []types.UserDefinedDataType{
+				{Name: "localT", Type: "string", Metadata: localMetadata("Local.")},
+				{Name: "tagsT", Type: "object", Metadata: importedMetadata("Shared tags.", "types.bicep")},
+			},
+			wantHeader: "| Name | Type | Description | Source | Properties |",
+			wantRows: []string{
+				"| localT | string | Local. |  |  |",
+				"| tagsT | object | Shared tags. | `types.bicep` |  |",
+			},
+		},
+		{
+			name: "imported_source_column_with_all_decorators",
+			dataTypes: []types.UserDefinedDataType{
+				{Name: "tagsT", Type: "object", Metadata: importedMetadata("Shared tags.", "types.bicep")},
+			},
+			showAllDecorators: true,
+			wantHeader:        "| Name | Type | Description | Source | Sealed | Exportable | Properties | Min Length | Max Length | Min Value | Max Value |",
+			wantRows:          []string{"| tagsT | object | Shared tags. | `types.bicep` |  |  |  |  |  |  |  |"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := generateUserDefinedDataTypesSection(&types.Template{UserDefinedDataTypes: tt.dataTypes}, tt.showAllDecorators)
+			if err != nil {
+				t.Fatalf("generateUserDefinedDataTypesSection() error = %v", err)
+			}
+			assertTable(t, got, tt.wantHeader, tt.wantRows, tt.wantNoHeader)
+		})
+	}
+}
+
+func Test_generateUserDefinedFunctionsSection_source(t *testing.T) {
+	output := types.Output{Type: "string"}
+	tests := []struct {
+		name              string
+		functions         []types.UserDefinedFunction
+		showAllDecorators bool
+		wantHeader        string
+		wantRows          []string
+		wantNoHeader      []string
+	}{
+		{
+			name:         "no_imported_source_column_omitted",
+			functions:    []types.UserDefinedFunction{{Name: "localFn", Output: output, Metadata: localMetadata("Local.")}},
+			wantHeader:   "| Name | Description | Output Type |",
+			wantRows:     []string{"| localFn | Local. | string |"},
+			wantNoHeader: []string{"Source"},
+		},
+		{
+			name: "imported_source_column_shown",
+			functions: []types.UserDefinedFunction{
+				{Name: "localFn", Output: output, Metadata: localMetadata("Local.")},
+				{Name: "prefixName", Output: output, Metadata: importedMetadata("Prefixes.", "../shared/funcs.bicep")},
+			},
+			wantHeader: "| Name | Description | Source | Output Type |",
+			wantRows: []string{
+				"| localFn | Local. |  | string |",
+				"| prefixName | Prefixes. | `../shared/funcs.bicep` | string |",
+			},
+		},
+		{
+			name: "imported_source_column_with_all_decorators",
+			functions: []types.UserDefinedFunction{
+				{Name: "prefixName", Output: output, Metadata: importedMetadata("Prefixes.", "types.bicep")},
+			},
+			showAllDecorators: true,
+			wantHeader:        "| Name | Description | Source | Exportable | Output Type |",
+			wantRows:          []string{"| prefixName | Prefixes. | `types.bicep` |  | string |"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := generateUserDefinedFunctionsSection(&types.Template{UserDefinedFunctions: tt.functions}, tt.showAllDecorators)
+			if err != nil {
+				t.Fatalf("generateUserDefinedFunctionsSection() error = %v", err)
+			}
+			assertTable(t, got, tt.wantHeader, tt.wantRows, tt.wantNoHeader)
+		})
+	}
+}
+
+func assertTable(t *testing.T, got, wantHeader string, wantRows, wantNoHeader []string) {
+	t.Helper()
+	if !strings.Contains(got, wantHeader+"\n") {
+		t.Errorf("header %q not found in:\n%s", wantHeader, got)
+	}
+	for _, row := range wantRows {
+		if !strings.Contains(got, row+"\n") {
+			t.Errorf("row %q not found in:\n%s", row, got)
+		}
+	}
+	for _, header := range wantNoHeader {
+		if strings.Contains(got, header) {
+			t.Errorf("unexpected column %q in:\n%s", header, got)
+		}
+	}
+}
+
+func Test_extractType_importNamespace(t *testing.T) {
+	ref := func(s string) *string { return &s }
+	tests := []struct {
+		name  string
+		t     string
+		items *types.Items
+		want  string
+	}{
+		{name: "local_ref", t: "#/definitions/localT", want: "localT (uddt)"},
+		{name: "named_import_ref", t: "#/definitions/tagsT", want: "tagsT (uddt)"},
+		{name: "wildcard_import_ref", t: "#/definitions/_1.sizeT", want: "sizeT (uddt)"},
+		{name: "wildcard_import_items_ref", t: "array", items: &types.Items{Ref: ref("#/definitions/_1.sizeT")}, want: "sizeT[] (uddt)"},
+		{name: "local_items_ref", t: "array", items: &types.Items{Ref: ref("#/definitions/localT")}, want: "localT[] (uddt)"},
+		{name: "primitive", t: "string", want: "string"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := extractType(tt.t, tt.items); got != tt.want {
+				t.Errorf("extractType() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
