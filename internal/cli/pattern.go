@@ -11,6 +11,9 @@ import (
 // defaultPattern is the basename glob used in directory mode when none is given.
 const defaultPattern = "main.bicep"
 
+// readmeStem is the name (without extension) of the README.md that main.bicep is documented in, whatever its case.
+const readmeStem = "readme"
+
 // bicepExtension is the only extension that directory mode ever processes, whatever the pattern matches.
 const bicepExtension = ".bicep"
 
@@ -79,11 +82,15 @@ func outputFileName(bicepFile string) string {
 
 // planTargets assigns an output file to every match, in the order given.
 // It returns an error wrapping ErrOutputCollision if two matches would write the same file
-// (compared case-insensitively, since common file systems are).
+// (compared case-insensitively, since common file systems are), or if a match other than main.bicep is named
+// 'readme' in any case: on a case-insensitive file system its '<stem>.md' is the README.md of main.bicep.
 func planTargets(matches []string) ([]target, error) {
 	var targets []target
 	owners := make(map[string]string, len(matches))
 	for _, m := range matches {
+		if stem := strings.TrimSuffix(filepath.Base(m), bicepExtension); strings.EqualFold(stem, readmeStem) {
+			return nil, fmt.Errorf("%w: %s would write %s, which is reserved for the README of main.bicep", ErrOutputCollision, m, stem+".md")
+		}
 		md := filepath.Join(filepath.Dir(m), outputFileName(m))
 		key := strings.ToLower(md)
 		if other, taken := owners[key]; taken {

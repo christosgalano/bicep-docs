@@ -67,6 +67,17 @@ func Test_planTargets(t *testing.T) {
 			matches:       []string{d("a", "main.bicep"), d("a", "README.bicep")},
 			expectedError: ErrOutputCollision,
 		},
+		{name: "readme_alone_collides", matches: []string{d("a", "readme.bicep")}, expectedError: ErrOutputCollision},
+		{name: "readme_uppercase_alone_collides", matches: []string{d("a", "README.bicep")}, expectedError: ErrOutputCollision},
+		{name: "readme_mixed_case_alone_collides", matches: []string{d("a", "Readme.bicep")}, expectedError: ErrOutputCollision},
+		{name: "readme_in_other_directory_collides", matches: []string{d("a", "main.bicep"), d("b", "readme.bicep")}, expectedError: ErrOutputCollision},
+		{
+			name:    "readme_prefix_is_fine",
+			matches: []string{d("a", "readme.module.bicep")},
+			expected: []target{
+				{bicep: d("a", "readme.module.bicep"), markdown: d("a", "readme.module.md")},
+			},
+		},
 		{
 			name:          "collision_case_insensitive",
 			matches:       []string{d("a", "main.bicep"), d("a", "readme.bicep")},
