@@ -11,6 +11,9 @@ import (
 	"github.com/christosgalano/bicep-docs/internal/types"
 )
 
+// crlf converts LF line breaks to CRLF.
+func crlf(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+
 func Test_renderOutput(t *testing.T) {
 	const generated = "# title\n\nbody\n"
 	const block = BeginMarker + "\n" + generated + EndMarker + "\n"
@@ -47,16 +50,62 @@ func Test_renderOutput(t *testing.T) {
 			existing:       "intro\r\n\r\n" + BeginMarker + "\r\nold\r\n" + EndMarker + "\r\n\r\noutro\r\n",
 			exists:         true,
 			mode:           types.ModeInject,
-			expectedResult: "intro\r\n\r\n" + strings.TrimSuffix(block, "\n") + "\r\n\r\noutro\r\n",
+			expectedResult: "intro\r\n\r\n" + crlf(strings.TrimSuffix(block, "\n")) + "\r\n\r\noutro\r\n",
 		},
 		{
-			name:           "inject_preserves_text_after_end_marker_on_same_line",
-			existing:       BeginMarker + "\nold\n" + EndMarker + " trailing",
+			name:           "inject_crlf_file_block_uses_crlf",
+			existing:       "intro\r\n\r\n" + BeginMarker + "\r\nold\r\n" + EndMarker + "\r\n",
 			exists:         true,
 			mode:           types.ModeInject,
-			expectedResult: block[:len(block)-1] + " trailing",
+			expectedResult: "intro\r\n\r\n" + crlf(block),
 		},
-		{name: "inject_empty_region", existing: BeginMarker + EndMarker, exists: true, mode: types.ModeInject, expectedResult: block[:len(block)-1]},
+		{name: "inject_crlf_file_up_to_date", existing: "intro\r\n" + crlf(block), exists: true, mode: types.ModeInject, expectedResult: "intro\r\n" + crlf(block)},
+		{name: "inject_crlf_file_append_uses_crlf", existing: "# Hand written\r\n", exists: true, mode: types.ModeInject, expectedResult: "# Hand written\r\n\r\n" + crlf(block)},
+		{name: "auto_crlf_file_without_markers_replaces_with_crlf", existing: "old\r\n", exists: true, mode: types.ModeAuto, expectedResult: crlf(generated)},
+		{name: "replace_crlf_file_up_to_date", existing: crlf(generated), exists: true, mode: types.ModeReplace, expectedResult: crlf(generated)},
+		{name: "replace_crlf_file_stale", existing: "old\r\n", exists: true, mode: types.ModeReplace, expectedResult: crlf(generated)},
+		{name: "replace_lf_file_stays_lf", existing: "old\nmore\r\n", exists: true, mode: types.ModeReplace, expectedResult: generated},
+		{name: "replace_file_without_line_break_stays_lf", existing: "old", exists: true, mode: types.ModeReplace, expectedResult: generated},
+		{name: "inject_empty_region", existing: BeginMarker + "\n" + EndMarker + "\n", exists: true, mode: types.ModeInject, expectedResult: block},
+		// L4: markers only count when they are alone on their line
+		{name: "marker_in_prose_ignored", existing: "Use " + BeginMarker + " and " + EndMarker + " to mark the block.\n", exists: true, mode: types.ModeAuto, expectedResult: generated},
+		{
+			name:           "marker_in_inline_code_ignored_inject_appends",
+			existing:       "Put `" + BeginMarker + "` before the docs.\n",
+			exists:         true,
+			mode:           types.ModeInject,
+			expectedResult: "Put `" + BeginMarker + "` before the docs.\n\n" + block,
+		},
+		{
+			name:           "marker_in_prose_ignored_next_to_real_pair",
+			existing:       "Mention " + BeginMarker + " here.\n" + BeginMarker + "\nold\n" + EndMarker + "\n",
+			exists:         true,
+			mode:           types.ModeAuto,
+			expectedResult: "Mention " + BeginMarker + " here.\n" + block,
+		},
+		{
+			name:           "marker_with_leading_spaces_matches",
+			existing:       "intro\n  " + BeginMarker + "\nold\n\t" + EndMarker + "  \noutro\n",
+			exists:         true,
+			mode:           types.ModeInject,
+			expectedResult: "intro\n  " + strings.TrimSuffix(block, "\n") + "  \noutro\n",
+		},
+		{name: "marker_text_after_end_marker_is_not_a_marker", existing: BeginMarker + "\nold\n" + EndMarker + " trailing\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "marker_pair_on_one_line_is_not_a_pair", existing: BeginMarker + EndMarker + "\n", exists: true, mode: types.ModeAuto, expectedResult: generated},
+		{
+			name:           "crlf_markers_match",
+			existing:       BeginMarker + "\r\nold\r\n" + EndMarker + "\r\n",
+			exists:         true,
+			mode:           types.ModeAuto,
+			expectedResult: crlf(block),
+		},
+		{
+			name:           "crlf_markers_match_at_end_without_line_break",
+			existing:       "x\r\n" + BeginMarker + "\r\nold\r\n" + EndMarker,
+			exists:         true,
+			mode:           types.ModeInject,
+			expectedResult: "x\r\n" + crlf(strings.TrimSuffix(block, "\n")),
+		},
 		// AC2.4
 		{name: "inject_appends_when_no_markers", existing: "# Hand written\n", exists: true, mode: types.ModeInject, expectedResult: "# Hand written\n\n" + block},
 		{name: "inject_append_normalizes_trailing_newlines", existing: "# Hand written\n\n\n\n", exists: true, mode: types.ModeInject, expectedResult: "# Hand written\n\n" + block},
@@ -112,7 +161,7 @@ func TestCreateFile_modes(t *testing.T) {
 			name:            "auto_with_markers_injects",
 			existing:        ptr("top\r\n" + BeginMarker + "\nold\n" + EndMarker + "\r\nbottom\r\n"),
 			opts:            types.Options{Mode: types.ModeAuto},
-			expectedContent: "top\r\n" + strings.TrimSuffix(block, "\n") + "\r\nbottom\r\n",
+			expectedContent: "top\r\n" + crlf(strings.TrimSuffix(block, "\n")) + "\r\nbottom\r\n",
 		},
 		{name: "inject_creates_file", existing: nil, opts: types.Options{Mode: types.ModeInject}, expectedContent: block},
 		{name: "inject_appends", existing: ptr("# Mine\n"), opts: types.Options{Mode: types.ModeInject}, expectedContent: "# Mine\n\n" + block},
