@@ -67,15 +67,9 @@ func Test_renderOutput(t *testing.T) {
 		{name: "replace_lf_file_stays_lf", existing: "old\nmore\r\n", exists: true, mode: types.ModeReplace, expectedResult: generated},
 		{name: "replace_file_without_line_break_stays_lf", existing: "old", exists: true, mode: types.ModeReplace, expectedResult: generated},
 		{name: "inject_empty_region", existing: BeginMarker + "\n" + EndMarker + "\n", exists: true, mode: types.ModeInject, expectedResult: block},
-		// L4: markers only count when they are alone on their line
-		{name: "marker_in_prose_ignored", existing: "Use " + BeginMarker + " and " + EndMarker + " to mark the block.\n", exists: true, mode: types.ModeAuto, expectedResult: generated},
-		{
-			name:           "marker_in_inline_code_ignored_inject_appends",
-			existing:       "Put `" + BeginMarker + "` before the docs.\n",
-			exists:         true,
-			mode:           types.ModeInject,
-			expectedResult: "Put `" + BeginMarker + "` before the docs.\n\n" + block,
-		},
+		// L4: markers only count when they are alone on their line; mentions without a valid pair are an error
+		{name: "auto_marker_in_prose_errors", existing: "Use " + BeginMarker + " and " + EndMarker + " to mark the block.\n", exists: true, mode: types.ModeAuto, expectedError: ErrMalformedMarkers},
+		{name: "inject_marker_in_inline_code_errors", existing: "Put `" + BeginMarker + "` before the docs.\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
 		{
 			name:           "marker_in_prose_ignored_next_to_real_pair",
 			existing:       "Mention " + BeginMarker + " here.\n" + BeginMarker + "\nold\n" + EndMarker + "\n",
@@ -91,7 +85,12 @@ func Test_renderOutput(t *testing.T) {
 			expectedResult: "intro\n  " + strings.TrimSuffix(block, "\n") + "  \noutro\n",
 		},
 		{name: "marker_text_after_end_marker_is_not_a_marker", existing: BeginMarker + "\nold\n" + EndMarker + " trailing\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
-		{name: "marker_pair_on_one_line_is_not_a_pair", existing: BeginMarker + EndMarker + "\n", exists: true, mode: types.ModeAuto, expectedResult: generated},
+		{name: "auto_same_line_markers_errors", existing: "intro\n" + BeginMarker + EndMarker + "\n", exists: true, mode: types.ModeAuto, expectedError: ErrMalformedMarkers},
+		{name: "auto_inline_mention_errors", existing: "Use " + BeginMarker + " to start the block.\n", exists: true, mode: types.ModeAuto, expectedError: ErrMalformedMarkers},
+		{name: "auto_inline_end_mention_errors", existing: "Close with `" + EndMarker + "`.\n", exists: true, mode: types.ModeAuto, expectedError: ErrMalformedMarkers},
+		{name: "inject_same_line_markers_errors", existing: BeginMarker + EndMarker + "\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "inject_inline_mention_errors", existing: "Use " + BeginMarker + " here\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "replace_ignores_same_line_markers", existing: BeginMarker + EndMarker + "\n", exists: true, mode: types.ModeReplace, expectedResult: generated},
 		{
 			name:           "crlf_markers_match",
 			existing:       BeginMarker + "\r\nold\r\n" + EndMarker + "\r\n",
@@ -170,6 +169,20 @@ func TestCreateFile_modes(t *testing.T) {
 			existing:        ptr("x\n" + EndMarker + "\n"),
 			opts:            types.Options{Mode: types.ModeAuto},
 			expectedContent: "x\n" + EndMarker + "\n",
+			expectedError:   ErrMalformedMarkers,
+		},
+		{
+			name:            "same_line_markers_leave_file_untouched",
+			existing:        ptr(BeginMarker + EndMarker + "\n"),
+			opts:            types.Options{Mode: types.ModeInject},
+			expectedContent: BeginMarker + EndMarker + "\n",
+			expectedError:   ErrMalformedMarkers,
+		},
+		{
+			name:            "auto_inline_mention_leaves_file_untouched",
+			existing:        ptr("Use " + BeginMarker + " to start.\n"),
+			opts:            types.Options{Mode: types.ModeAuto},
+			expectedContent: "Use " + BeginMarker + " to start.\n",
 			expectedError:   ErrMalformedMarkers,
 		},
 		{name: "no_title_omits_h1", existing: nil, opts: types.Options{Mode: types.ModeReplace, NoTitle: true}, expectedContent: "\n"},

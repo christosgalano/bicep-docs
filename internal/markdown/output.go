@@ -78,9 +78,11 @@ func usesCRLF(content string) bool {
 // It returns the index of BEGIN, the index of END, whether a valid pair was found,
 // and an error wrapping ErrMalformedMarkers when the markers are present but inconsistent.
 //
-// A marker only counts when it is alone on its line (ignoring surrounding whitespace and a trailing '\r'),
-// so mentions in prose or in inline code are ignored. A marker alone on a line inside a fenced code block
-// is still recognised: telling code fences apart is not worth a Markdown parser here.
+// A marker only counts when it is alone on its line (ignoring surrounding whitespace and a trailing '\r').
+// If a marker text appears anywhere but no marker is alone on its line (both markers on one line, or a mention
+// in prose or inline code), the markers are malformed: silently treating the file as marker-less would replace
+// or extend the user's content. A marker alone on a line inside a fenced code block is still recognised:
+// telling code fences apart is not worth a Markdown parser here.
 func findMarkers(existing string, exists bool) (begin, end int, found bool, err error) {
 	if !exists {
 		return 0, 0, false, nil
@@ -90,6 +92,9 @@ func findMarkers(existing string, exists bool) (begin, end int, found bool, err 
 	var problem string
 	switch {
 	case len(begins) == 0 && len(ends) == 0:
+		if strings.Contains(existing, BeginMarker) || strings.Contains(existing, EndMarker) {
+			return 0, 0, false, fmt.Errorf("%w: markers must be alone on their own line", ErrMalformedMarkers)
+		}
 		return 0, 0, false, nil
 	case len(begins) > 1:
 		problem = "more than one BEGIN marker"
