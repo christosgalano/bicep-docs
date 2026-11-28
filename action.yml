@@ -8,15 +8,28 @@ branding:
 
 inputs:
   version:
-    description: 'bicep-docs release tag to install (for example v1.9.0), or "latest".'
+    description: >-
+      bicep-docs release tag to install (for example v1.9.0), or "latest".
+      When empty, the version matching the action ref is used if the action is
+      referenced by a release tag (for example @v1.9.0); otherwise the latest release is used.
     required: false
-    default: latest
+    default: ''
   input:
-    description: Bicep file or directory to document.
+    description: >-
+      Bicep file or directory to document. When empty, --input is omitted so that
+      the input of a .bicep-docs.yaml/.bicep-docs.yml in the working directory is
+      used; if there is no such config file, "." is used.
     required: false
-    default: .
+    default: ''
+  pattern:
+    description: Basename glob selecting the files to document when the input is a directory (passed as --pattern).
+    required: false
+    default: ''
   args:
-    description: Extra arguments passed to bicep-docs.
+    description: >-
+      Extra arguments passed to bicep-docs, split on whitespace. Quotes are not
+      interpreted and globs are not expanded, so write --pattern *.module.bicep
+      without quotes (or use the pattern input).
     required: false
     default: ''
   check:
@@ -40,6 +53,7 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
         GH_TOKEN: ${{ inputs.github-token }}
         RUNNER_OS_NAME: ${{ runner.os }}
         RUNNER_ARCH_NAME: ${{ runner.arch }}
@@ -76,9 +90,15 @@ runs:
           exit 1
         fi
 
+        # An explicit version wins. When it is empty, match the action ref if it
+        # is a release tag (vX.Y.Z); otherwise use the latest release.
         # Accept both "v1.9.0" and "1.9.0".
         tag=""
-        if [ -n "$VERSION" ] && [ "$VERSION" != latest ]; then
+        if [ -z "$VERSION" ]; then
+          if [[ "$ACTION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tag="$ACTION_REF"
+          fi
+        elif [ "$VERSION" != latest ]; then
           tag="$VERSION"
           case "$tag" in
             [0-9]*) tag="v$tag" ;;
@@ -88,12 +108,33 @@ runs:
         dest="$RUNNER_TEMP/bicep-docs"
         mkdir -p "$dest"
 
+        checksums="bicep-docs_checksums.txt"
+
         echo "Downloading $asset (${tag:-latest})"
+        # Both files are fetched in one call so they come from the same release.
         gh release download ${tag:+"$tag"} \
           --repo christosgalano/bicep-docs \
           --pattern "$asset" \
+          --pattern "$checksums" \
           --dir "$dest" \
           --clobber
+
+        expected="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$dest/$checksums")"
+        if [ -z "$expected" ]; then
+          echo "::error::No checksum for $asset found in $checksums" >&2
+          exit 1
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum "$dest/$asset" | awk '{ print $1 }')"
+        else
+          actual="$(shasum -a 256 "$dest/$asset" | awk '{ print $1 }')"
+        fi
+        if [ "$expected" != "$actual" ]; then
+          echo "::error::Checksum mismatch for $asset (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        echo "Checksum verified for $asset"
+        rm -f "$dest/$checksums"
 
         if [ "$ext" = zip ]; then
           if command -v unzip >/dev/null 2>&1; then
@@ -131,6 +172,7 @@ runs:
       shell: bash
       env:
         INPUT: ${{ inputs.input }}
+        PATTERN: ${{ inputs.pattern }}
         ARGS: ${{ inputs.args }}
         CHECK: ${{ inputs.check }}
       run: |
@@ -141,11 +183,25 @@ runs:
           exit 1
         fi
 
-        cmd=(bicep-docs --input "$INPUT")
+        cmd=(bicep-docs)
+        if [ -n "$INPUT" ]; then
+          cmd+=(--input "$INPUT")
+        elif [ ! -f .bicep-docs.yaml ] && [ ! -f .bicep-docs.yml ]; then
+          # No explicit input and no config file to take it from.
+          cmd+=(--input .)
+        fi
+        if [ -n "$PATTERN" ]; then
+          cmd+=(--pattern "$PATTERN")
+        fi
         if [ "$CHECK" = true ]; then
           cmd+=(--check)
         fi
 
-        # ARGS is intentionally word-split so that several flags can be given.
-        # shellcheck disable=SC2086
-        "${cmd[@]}" $ARGS
+        # ARGS is intentionally word-split so that several flags can be given,
+        # with globbing disabled so that patterns like *.bicep stay literal.
+        set -f
+        # shellcheck disable=SC2206
+        cmd+=($ARGS)
+        set +f
+
+        "${cmd[@]}"

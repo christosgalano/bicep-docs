@@ -93,7 +93,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Install Bicep
-        run: az bicep install
+        run: az bicep install --version v0.49.2
 
       - name: Run action
         uses: ./
