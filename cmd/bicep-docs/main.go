@@ -34,7 +34,10 @@ The output will be a corresponding README.md file in the same directory as the m
 If the input is a Bicep file, the output must be a file; otherwise an error will be returned.
 The default value for the output is `README.md`, relative to he directory where the command is executed.
 
-If the Markdown file already exists, it will be overwritten.
+If the Markdown file already exists, it is overwritten by default (--mode replace). With --mode inject
+(or --mode auto when the file contains them) only the content between the <!-- BEGIN_BICEP_DOCS -->
+and <!-- END_BICEP_DOCS --> markers is updated and everything else in the file is preserved.
+Use --no-title to omit the top-level title from the generated Markdown.
 
 Azure CLI or the Bicep CLI must be [installed](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/install) for this tool to work.
 

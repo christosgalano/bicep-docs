@@ -22,12 +22,9 @@ import (
 //
 // The output is used only when the input is a Bicep file; in other cases it is always set to 'README.md'.
 //
-// The sections slice contains the sections that should be included in the documentation.
-//
-// If verbose is true, additional information will be printed during the generation process.
-//
-// If showAllDecorators is true, all decorator columns will be included in the output tables.
-func GenerateDocs(input, output string, verbose bool, sections []types.Section, showAllDecorators bool) error {
+// The opts carry the remaining settings: the sections to include, verbosity,
+// decorator columns, the output mode (replace/inject/auto) and whether to omit the title.
+func GenerateDocs(input, output string, opts types.Options) error {
 	f, err := os.Stat(input)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -37,9 +34,9 @@ func GenerateDocs(input, output string, verbose bool, sections []types.Section, 
 	}
 
 	if f.IsDir() {
-		return generateDocsFromDirectory(input, verbose, sections, showAllDecorators)
+		return generateDocsFromDirectory(input, opts)
 	}
-	return generateDocsFromBicepFile(input, output, verbose, sections, showAllDecorators)
+	return generateDocsFromBicepFile(input, output, opts)
 }
 
 // generateDocsFromDirectory processes the directory and its subdirectories recursively.
@@ -47,7 +44,7 @@ func GenerateDocs(input, output string, verbose bool, sections []types.Section, 
 // For each 'main.bicep' file, it creates/updates a 'README.md' file in the same directory.
 //
 //nolint:mnd // Sensible default.
-func generateDocsFromDirectory(dirPath string, verbose bool, sections []types.Section, showAllDecorators bool) error {
+func generateDocsFromDirectory(dirPath string, opts types.Options) error {
 	g := new(errgroup.Group)
 	g.SetLimit(runtime.GOMAXPROCS(0) * 10)
 
@@ -60,7 +57,7 @@ func generateDocsFromDirectory(dirPath string, verbose bool, sections []types.Se
 			// Create a README.md file in the same directory as the main.bicep file
 			markdownFile := filepath.Join(filepath.Dir(path), "README.md")
 			g.Go(func() error {
-				return generateDocsFromBicepFile(path, markdownFile, verbose, sections, showAllDecorators)
+				return generateDocsFromBicepFile(path, markdownFile, opts)
 			})
 		}
 		return nil
@@ -85,8 +82,9 @@ func generateDocsFromDirectory(dirPath string, verbose bool, sections []types.Se
 // Finally it creates a corresponding Markdown file based on the gathered information
 // and the provided section, while also deleting the ARM template.
 //
-// If the Markdown file already exists, it will be overwritten.
-func generateDocsFromBicepFile(bicepFile, markdownFile string, verbose bool, sections []types.Section, showAllDecorators bool) error {
+// If the Markdown file already exists, it is overwritten, or only the region between the
+// BEGIN/END markers is updated, depending on opts.Mode.
+func generateDocsFromBicepFile(bicepFile, markdownFile string, opts types.Options) error {
 	// Build Bicep template into ARM template
 	armFile, err := template.BuildBicepTemplate(bicepFile)
 	if err != nil {
@@ -102,7 +100,7 @@ func generateDocsFromBicepFile(bicepFile, markdownFile string, verbose bool, sec
 	}
 
 	// Create/Update Markdown file
-	if err := markdown.CreateFile(markdownFile, tmpl, verbose, sections, showAllDecorators); err != nil {
+	if err := markdown.CreateFile(markdownFile, tmpl, opts); err != nil {
 		return fmt.Errorf("error processing %s: %w", bicepFile, err)
 	}
 

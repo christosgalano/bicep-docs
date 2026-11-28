@@ -51,7 +51,7 @@ func TestGenerateDocs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := GenerateDocs(tt.input, tt.output, tt.verbose, tt.sections, tt.showAllDecorators)
+			err := GenerateDocs(tt.input, tt.output, types.Options{Verbose: tt.verbose, Sections: tt.sections, ShowAllDecorators: tt.showAllDecorators, Mode: types.ModeReplace})
 			if tt.expected != "" {
 				if err == nil {
 					t.Errorf("GenerateDocs() expected error but got none")
@@ -86,7 +86,7 @@ func Test_generateDocsFromDirectory(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := generateDocsFromDirectory(tt.dirPath, tt.verbose, tt.sections, tt.showAllDecorators)
+			err := generateDocsFromDirectory(tt.dirPath, types.Options{Verbose: tt.verbose, Sections: tt.sections, ShowAllDecorators: tt.showAllDecorators, Mode: types.ModeReplace})
 			if tt.expected != "" {
 				if err == nil {
 					t.Errorf("generateDocsFromDirectory() expected error but got none")
@@ -123,7 +123,7 @@ func Test_generateDocsFromBicepFile(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := generateDocsFromBicepFile(tt.bicepFile, tt.markdownFile, tt.verbose, tt.sections, tt.showAllDecorators)
+			err := generateDocsFromBicepFile(tt.bicepFile, tt.markdownFile, types.Options{Verbose: tt.verbose, Sections: tt.sections, ShowAllDecorators: tt.showAllDecorators, Mode: types.ModeReplace})
 			if tt.expected != "" {
 				if err == nil {
 					t.Errorf("generateDocsFromBicepFile() expected error but got none")
@@ -186,7 +186,7 @@ func BenchmarkGenerateDocs(b *testing.B) {
 
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				err := GenerateDocs(tempDir, "", false, sections, false)
+				err := GenerateDocs(tempDir, "", types.Options{Sections: sections, Mode: types.ModeReplace})
 				if err != nil {
 					b.Fatalf("GenerateDocs() failed: %v", err)
 				}

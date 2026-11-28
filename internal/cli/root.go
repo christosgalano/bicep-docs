@@ -20,11 +20,14 @@ var (
 	includeSections   string
 	excludeSections   string
 	showAllDecorators bool
+	mode              string
+	noTitle           bool
 )
 
 // CLI variables.
 var (
-	sections []types.Section
+	sections   []types.Section
+	parsedMode types.Mode
 )
 
 // CLI constants.
@@ -42,13 +45,31 @@ var rootCmd = &cobra.Command{
 It parses Bicep files or directories to produce Markdown documentation. For directories,
 it processes all main.bicep files, creating README.md in each directory containing a main.bicep file.
 For single Bicep files, it generates a README.md in the same directory unless an output path is specified.
-Existing README.md files will be overwritten.
+
+Output modes (--mode):
+  auto     inject if the existing file contains the markers below, otherwise replace (default)
+  replace  overwrite the whole file with the generated documentation
+  inject   update only the content between the markers, keeping everything else untouched;
+           if the file has no markers, a marked block is appended; if it is missing, it is created
+
+Markers (must appear exactly once each, BEGIN before END):
+  <!-- BEGIN_BICEP_DOCS -->
+  <!-- END_BICEP_DOCS -->
+
+Malformed markers are reported as an error and the file is left untouched.
+Use --no-title to omit the top-level "# <name>" heading from the generated documentation.
 
 Azure CLI or Bicep CLI need to be installed.
 `,
 	//revive:disable:unused-parameter
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := GenerateDocs(input, output, verbose, sections, showAllDecorators); err != nil {
+		if err := GenerateDocs(input, output, types.Options{
+			Verbose:           verbose,
+			Sections:          sections,
+			ShowAllDecorators: showAllDecorators,
+			Mode:              parsedMode,
+			NoTitle:           noTitle,
+		}); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -122,6 +143,24 @@ func init() {
 		"show all decorator columns (exportable, constraints) in the output tables",
 	)
 
+	// mode - optional
+	rootCmd.Flags().StringVar(
+		&mode,
+		"mode",
+		string(types.ModeAuto),
+		"how to write the output file: auto (inject if markers are present, otherwise replace), "+
+			"replace (overwrite the file), inject (update only the content between the "+
+			"<!-- BEGIN_BICEP_DOCS --> and <!-- END_BICEP_DOCS --> markers)",
+	)
+
+	// no-title - optional
+	rootCmd.Flags().BoolVar(
+		&noTitle,
+		"no-title",
+		false,
+		"omit the top-level title (# <name>) from the generated documentation",
+	)
+
 	rootCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		// Check for mutual exclusivity of include and exclude flags
 		if includeSections != defaultSections && excludeSections != "" {
@@ -132,6 +171,12 @@ func init() {
 		// This will be the final list of sections to include in the output.
 		var err error
 		sections, err = computeSectionDifference(includeSections, excludeSections)
+		if err != nil {
+			return err
+		}
+
+		// Validate the output mode
+		parsedMode, err = types.ParseMode(mode)
 		if err != nil {
 			return err
 		}

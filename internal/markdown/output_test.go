@@ -1,0 +1,216 @@
+package markdown
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/christosgalano/bicep-docs/internal/types"
+)
+
+func Test_renderOutput(t *testing.T) {
+	const generated = "# title\n\nbody\n"
+	const block = BeginMarker + "\n" + generated + EndMarker + "\n"
+
+	tests := []struct {
+		name           string
+		existing       string
+		exists         bool
+		mode           types.Mode
+		expectedResult string
+		expectedError  error
+	}{
+		// AC2.1
+		{name: "replace_ignores_existing_content", existing: "old\n", exists: true, mode: types.ModeReplace, expectedResult: generated},
+		{name: "replace_ignores_markers", existing: "a\n" + block + "b\n", exists: true, mode: types.ModeReplace, expectedResult: generated},
+		{name: "replace_missing_file", exists: false, mode: types.ModeReplace, expectedResult: generated},
+		{name: "replace_ignores_malformed_markers", existing: BeginMarker + "\n", exists: true, mode: types.ModeReplace, expectedResult: generated},
+		// AC2.2
+		{name: "auto_with_markers_injects", existing: "intro\n" + BeginMarker + "\nold\n" + EndMarker + "\noutro\n", exists: true, mode: types.ModeAuto, expectedResult: "intro\n" + block + "outro\n"},
+		{name: "auto_without_markers_replaces", existing: "old\n", exists: true, mode: types.ModeAuto, expectedResult: generated},
+		{name: "auto_missing_file_replaces", exists: false, mode: types.ModeAuto, expectedResult: generated},
+		{name: "auto_malformed_markers_errors", existing: BeginMarker + "\nold\n", exists: true, mode: types.ModeAuto, expectedError: ErrMalformedMarkers},
+		{name: "empty_mode_behaves_as_auto", existing: "x\n" + block, exists: true, mode: "", expectedResult: "x\n" + block},
+		// AC2.3
+		{
+			name:           "inject_replaces_only_between_markers",
+			existing:       "intro\n" + BeginMarker + "\nold\nstuff\n" + EndMarker + "\noutro\n",
+			exists:         true,
+			mode:           types.ModeInject,
+			expectedResult: "intro\n" + block + "outro\n",
+		},
+		{
+			name:           "inject_preserves_crlf_outside_markers",
+			existing:       "intro\r\n\r\n" + BeginMarker + "\r\nold\r\n" + EndMarker + "\r\n\r\noutro\r\n",
+			exists:         true,
+			mode:           types.ModeInject,
+			expectedResult: "intro\r\n\r\n" + strings.TrimSuffix(block, "\n") + "\r\n\r\noutro\r\n",
+		},
+		{
+			name:           "inject_preserves_text_after_end_marker_on_same_line",
+			existing:       BeginMarker + "\nold\n" + EndMarker + " trailing",
+			exists:         true,
+			mode:           types.ModeInject,
+			expectedResult: block[:len(block)-1] + " trailing",
+		},
+		{name: "inject_empty_region", existing: BeginMarker + EndMarker, exists: true, mode: types.ModeInject, expectedResult: block[:len(block)-1]},
+		// AC2.4
+		{name: "inject_appends_when_no_markers", existing: "# Hand written\n", exists: true, mode: types.ModeInject, expectedResult: "# Hand written\n\n" + block},
+		{name: "inject_append_normalizes_trailing_newlines", existing: "# Hand written\n\n\n\n", exists: true, mode: types.ModeInject, expectedResult: "# Hand written\n\n" + block},
+		{name: "inject_append_adds_missing_trailing_newline", existing: "# Hand written", exists: true, mode: types.ModeInject, expectedResult: "# Hand written\n\n" + block},
+		{name: "inject_append_to_empty_file", existing: "", exists: true, mode: types.ModeInject, expectedResult: block},
+		// AC2.5
+		{name: "inject_creates_block_when_file_missing", exists: false, mode: types.ModeInject, expectedResult: block},
+		// AC2.6
+		{name: "inject_begin_without_end", existing: BeginMarker + "\nold\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "inject_end_without_begin", existing: "old\n" + EndMarker + "\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "inject_end_before_begin", existing: EndMarker + "\n" + BeginMarker + "\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "inject_multiple_begin", existing: BeginMarker + "\n" + BeginMarker + "\n" + EndMarker + "\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "inject_multiple_end", existing: BeginMarker + "\n" + EndMarker + "\n" + EndMarker + "\n", exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		{name: "inject_multiple_pairs", existing: block + block, exists: true, mode: types.ModeInject, expectedError: ErrMalformedMarkers},
+		// invalid mode
+		{name: "unknown_mode_errors", existing: "x", exists: true, mode: "bogus", expectedError: types.ErrInvalidMode},
+		// AC2.9
+		{name: "auto_idempotent_on_replace_output", existing: generated, exists: true, mode: types.ModeAuto, expectedResult: generated},
+		{name: "inject_idempotent_on_append_output", existing: "# Hand written\n\n" + block, exists: true, mode: types.ModeInject, expectedResult: "# Hand written\n\n" + block},
+		{name: "inject_idempotent_on_created_block", existing: block, exists: true, mode: types.ModeInject, expectedResult: block},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := renderOutput(tt.existing, tt.exists, generated, tt.mode)
+			if !errors.Is(err, tt.expectedError) {
+				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
+			}
+			if got != tt.expectedResult {
+				t.Errorf("result:\ngot  %q\nwant %q", got, tt.expectedResult)
+			}
+		})
+	}
+}
+
+func TestCreateFile_modes(t *testing.T) {
+	name := "demo"
+	tmpl := &types.Template{FileName: "demo.bicep", Metadata: &types.Metadata{Name: &name}}
+	sections := []types.Section{types.DescriptionSection}
+	const body = "# demo\n"
+	const block = BeginMarker + "\n" + body + EndMarker + "\n"
+
+	tests := []struct {
+		name            string
+		existing        *string // nil means file does not exist
+		opts            types.Options
+		expectedContent string
+		expectedError   error
+	}{
+		{name: "replace_overwrites", existing: ptr("old\n" + block), opts: types.Options{Mode: types.ModeReplace}, expectedContent: body},
+		{name: "auto_without_file_replaces", existing: nil, opts: types.Options{Mode: types.ModeAuto}, expectedContent: body},
+		{
+			name:            "auto_with_markers_injects",
+			existing:        ptr("top\r\n" + BeginMarker + "\nold\n" + EndMarker + "\r\nbottom\r\n"),
+			opts:            types.Options{Mode: types.ModeAuto},
+			expectedContent: "top\r\n" + strings.TrimSuffix(block, "\n") + "\r\nbottom\r\n",
+		},
+		{name: "inject_creates_file", existing: nil, opts: types.Options{Mode: types.ModeInject}, expectedContent: block},
+		{name: "inject_appends", existing: ptr("# Mine\n"), opts: types.Options{Mode: types.ModeInject}, expectedContent: "# Mine\n\n" + block},
+		{
+			name:            "malformed_leaves_file_untouched",
+			existing:        ptr("x\n" + EndMarker + "\n"),
+			opts:            types.Options{Mode: types.ModeAuto},
+			expectedContent: "x\n" + EndMarker + "\n",
+			expectedError:   ErrMalformedMarkers,
+		},
+		{name: "no_title_omits_h1", existing: nil, opts: types.Options{Mode: types.ModeReplace, NoTitle: true}, expectedContent: "\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "README.md")
+			if tt.existing != nil {
+				if err := os.WriteFile(path, []byte(*tt.existing), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tt.opts.Sections = sections
+			err := CreateFile(path, tmpl, tt.opts)
+			if !errors.Is(err, tt.expectedError) {
+				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
+			}
+			if err != nil && !strings.Contains(err.Error(), path) {
+				t.Errorf("error %q does not name the file %q", err, path)
+			}
+			got, readErr := os.ReadFile(path)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if string(got) != tt.expectedContent {
+				t.Errorf("content:\ngot  %q\nwant %q", got, tt.expectedContent)
+			}
+		})
+	}
+}
+
+func TestCreateFile_idempotent(t *testing.T) {
+	name := "demo"
+	tmpl := &types.Template{FileName: "demo.bicep", Metadata: &types.Metadata{Name: &name}}
+	modes := []types.Mode{types.ModeAuto, types.ModeReplace, types.ModeInject}
+	for _, mode := range modes {
+		t.Run(string(mode), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "README.md")
+			opts := types.Options{Mode: mode, Sections: []types.Section{types.DescriptionSection}}
+			if err := CreateFile(path, tmpl, opts); err != nil {
+				t.Fatal(err)
+			}
+			first, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Make the file read-only: a second run must not need to write.
+			if err := os.Chmod(path, 0o400); err != nil {
+				t.Fatal(err)
+			}
+			if err := CreateFile(path, tmpl, opts); err != nil {
+				t.Fatalf("second run: %v", err)
+			}
+			second, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(first, second) {
+				t.Errorf("second run changed content:\n%q\n%q", first, second)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func Test_buildMarkdownString_no_title(t *testing.T) {
+	name := "demo"
+	description := "A demo."
+	tmpl := &types.Template{FileName: "demo.bicep", Metadata: &types.Metadata{Name: &name, Description: &description}}
+
+	tests := []struct {
+		name           string
+		noTitle        bool
+		expectedResult string
+	}{
+		{name: "title_included_by_default", noTitle: false, expectedResult: "# demo\n\n## Description\n\nA demo.\n"},
+		{name: "no_title_omits_h1_and_blank_line", noTitle: true, expectedResult: "## Description\n\nA demo.\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sb strings.Builder
+			opts := types.Options{Sections: []types.Section{types.DescriptionSection}, NoTitle: tt.noTitle}
+			if err := buildMarkdownString(&sb, tmpl, opts); err != nil {
+				t.Fatal(err)
+			}
+			if sb.String() != tt.expectedResult {
+				t.Errorf("got %q, want %q", sb.String(), tt.expectedResult)
+			}
+		})
+	}
+}
