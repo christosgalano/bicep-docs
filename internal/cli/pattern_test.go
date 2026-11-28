@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -103,17 +104,22 @@ func Test_validatePattern(t *testing.T) {
 		name          string
 		pattern       string
 		expectedError error
+		// skipOnWindows is set for patterns that are only invalid where backslash escapes (filepath.Match does not escape on Windows).
+		skipOnWindows bool
 	}{
 		{name: "default", pattern: defaultPattern, expectedError: nil},
 		{name: "star", pattern: "*.bicep", expectedError: nil},
 		{name: "dotted_star", pattern: "*.module.bicep", expectedError: nil},
 		{name: "unclosed_class", pattern: "[", expectedError: filepath.ErrBadPattern},
 		{name: "unclosed_class_after_text", pattern: "main[.bicep", expectedError: filepath.ErrBadPattern},
-		{name: "trailing_escape", pattern: "main\\", expectedError: filepath.ErrBadPattern},
+		{name: "trailing_escape", pattern: "main\\", expectedError: filepath.ErrBadPattern, skipOnWindows: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.skipOnWindows && runtime.GOOS == "windows" {
+				t.Skip("backslash is a path separator, not an escape, in Windows globs")
+			}
 			if err := validatePattern(tt.pattern); !errors.Is(err, tt.expectedError) {
 				t.Errorf("error: got %v, want %v", err, tt.expectedError)
 			}

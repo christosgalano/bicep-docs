@@ -2,9 +2,11 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,7 +20,46 @@ func boolPtr(b bool) *bool    { return &b }
 
 func configFixture(name string) string { return filepath.Join("testdata", "config", name) }
 
+// derefStr formats an optional string so that failure messages show values instead of pointer addresses.
+func derefStr(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return strconv.Quote(*s)
+}
+
+// formatConfig formats a file config with its pointer fields dereferenced.
+func formatConfig(c *fileConfig) string {
+	if c == nil {
+		return "<nil>"
+	}
+	derefBool := func(b *bool) string {
+		if b == nil {
+			return "<nil>"
+		}
+		return strconv.FormatBool(*b)
+	}
+	return fmt.Sprintf("{Input:%s Output:%s Mode:%s Pattern:%s IncludeSections:%q ExcludeSections:%q ShowAllDecorators:%s NoTitle:%s Verbose:%s}",
+		derefStr(c.Input), derefStr(c.Output), derefStr(c.Mode), derefStr(c.Pattern), c.IncludeSections, c.ExcludeSections,
+		derefBool(c.ShowAllDecorators), derefBool(c.NoTitle), derefBool(c.Verbose))
+}
+
+// writeAbsoluteConfig writes a config file whose input and output are absolute on the running OS
+// (a static fixture cannot be, as '/opt/...' is not absolute on Windows) and returns its path with the two paths.
+// The paths are single-quoted in YAML so that Windows backslashes are kept literally.
+func writeAbsoluteConfig(t *testing.T) (configPath, input, output string) {
+	t.Helper()
+	root := t.TempDir()
+	input = filepath.Join(root, "abs", "bicep")
+	output = filepath.Join(root, "abs", "docs", "README.md")
+	quote := func(p string) string { return "'" + strings.ReplaceAll(p, "'", "''") + "'" }
+	configPath = filepath.Join(t.TempDir(), "absolute_paths.yaml")
+	writeFixture(t, configPath, "input: "+quote(input)+"\noutput: "+quote(output)+"\n")
+	return configPath, input, output
+}
+
 func Test_loadConfig(t *testing.T) {
+	absConfig, absInput, absOutput := writeAbsoluteConfig(t)
 	tests := []struct {
 		name              string
 		path              string
@@ -63,13 +104,13 @@ func Test_loadConfig(t *testing.T) {
 		},
 		{
 			name:     "absolute_paths_untouched",
-			path:     configFixture("absolute_paths.yaml"),
+			path:     absConfig,
 			explicit: true,
 			expected: &fileConfig{
-				Input:  strPtr("/opt/bicep"),
-				Output: strPtr("/opt/docs/README.md"),
+				Input:  strPtr(absInput),
+				Output: strPtr(absOutput),
 			},
-			expectedPath: configFixture("absolute_paths.yaml"),
+			expectedPath: absConfig,
 		},
 		{
 			name:         "empty_input_stays_empty",
@@ -123,7 +164,7 @@ func Test_loadConfig(t *testing.T) {
 				t.Errorf("error %q should name %q", err, tt.expectedInMessage)
 			}
 			if !reflect.DeepEqual(got, tt.expected) {
-				t.Errorf("config: got %+v, want %+v", got, tt.expected)
+				t.Errorf("config: got %s, want %s", formatConfig(got), formatConfig(tt.expected))
 			}
 			if path != tt.expectedPath {
 				t.Errorf("path: got %q, want %q", path, tt.expectedPath)
@@ -575,10 +616,11 @@ func Test_prepare(t *testing.T) {
 			if err != nil {
 				return
 			}
-			if s.input != tt.expectedIn || s.output != tt.expectedOut {
+			// Paths given on the command line are kept as typed (with '/'), so compare them in their cleaned form.
+			if filepath.Clean(s.input) != filepath.Clean(tt.expectedIn) || filepath.Clean(s.output) != filepath.Clean(tt.expectedOut) {
 				t.Errorf("paths: got (%q, %q), want (%q, %q)", s.input, s.output, tt.expectedIn, tt.expectedOut)
 			}
-			if path != tt.expectedPath {
+			if filepath.Clean(path) != filepath.Clean(tt.expectedPath) {
 				t.Errorf("config path: got %q, want %q", path, tt.expectedPath)
 			}
 			// The title of the documentation is relative to the directory of the config file, if there is one.
@@ -586,7 +628,7 @@ func Test_prepare(t *testing.T) {
 			if tt.expectedPath != "" {
 				wantTitleBase = filepath.Dir(tt.expectedPath)
 			}
-			if s.opts.TitleBase != wantTitleBase {
+			if filepath.Clean(s.opts.TitleBase) != filepath.Clean(wantTitleBase) {
 				t.Errorf("title base: got %q, want %q", s.opts.TitleBase, wantTitleBase)
 			}
 			if s.opts.Mode != tt.expectedMode {
