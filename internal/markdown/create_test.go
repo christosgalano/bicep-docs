@@ -44,6 +44,7 @@ func TestCreateFile(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -106,6 +107,7 @@ func TestCreateFile(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -762,12 +764,14 @@ func TestCreateFile(t *testing.T) {
 						{
 							SymbolicName: "conditional_resource",
 							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-01-01",
 							Condition:    "deploy || force",
 							Description:  "This is a conditional resource.",
 						},
 						{
 							SymbolicName: "plain_resource",
 							Type:         "Microsoft.Web/serverfarms",
+							APIVersion:   "2022-09-01",
 							Description:  "This is a plain resource.",
 						},
 					},
@@ -787,18 +791,21 @@ func TestCreateFile(t *testing.T) {
 						{
 							SymbolicName: "retry_resource",
 							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-01-01",
 							RetryOn:      "['ServerError', 'Conflict'], 3",
 							Description:  "This is a resource with retry behavior.",
 						},
 						{
 							SymbolicName:    "idempotent_resource",
 							Type:            "Microsoft.Storage/storageAccounts",
+							APIVersion:      "2023-01-01",
 							OnlyIfNotExists: true,
 							Description:     "This is a resource that is only created if it does not exist.",
 						},
 						{
 							SymbolicName: "plain_resource",
 							Type:         "Microsoft.Web/serverfarms",
+							APIVersion:   "2022-09-01",
 							Description:  "This is a plain resource.",
 						},
 					},
@@ -818,12 +825,14 @@ func TestCreateFile(t *testing.T) {
 						{
 							SymbolicName: "existing_plain",
 							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-01-01",
 							Existing:     true,
 							Description:  "This is a plain existing resource.",
 						},
 						{
 							SymbolicName:   "null_if_not_found",
 							Type:           "Microsoft.Storage/storageAccounts",
+							APIVersion:     "2023-01-01",
 							Existing:       true,
 							NullIfNotFound: true,
 							Description:    "This is an existing resource that is null if not found.",
@@ -831,6 +840,7 @@ func TestCreateFile(t *testing.T) {
 						{
 							SymbolicName: "new_resource",
 							Type:         "Microsoft.Web/serverfarms",
+							APIVersion:   "2022-09-01",
 							Description:  "This is a new resource.",
 						},
 					},
@@ -839,6 +849,46 @@ func TestCreateFile(t *testing.T) {
 			},
 			wantErr:   false,
 			checkFile: "./testdata/existing.md",
+		},
+		{
+			name: "api version and batch size",
+			args: args{
+				filename: "batch_size.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Modules: []types.Module{
+						{
+							SymbolicName: "batch_module",
+							Source:       "./modules/batch/main.bicep",
+							BatchSize:    "2",
+							Description:  "This is a module loop with a batch size.",
+						},
+						{
+							SymbolicName: "plain_module",
+							Source:       "./modules/plain/main.bicep",
+							Description:  "This is a plain module.",
+						},
+					},
+					Resources: []types.Resource{
+						{
+							SymbolicName: "batch_resource",
+							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-05-01",
+							BatchSize:    "1",
+							Description:  "This is a resource loop with a batch size.",
+						},
+						{
+							SymbolicName: "graph_group",
+							Type:         "Microsoft.Graph/groups",
+							APIVersion:   "v1.0",
+							Description:  "This is an extension resource.",
+						},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/batch_size.md",
 		},
 		{
 			name: "given path is a directory",

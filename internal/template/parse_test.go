@@ -31,6 +31,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -77,6 +78,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -153,6 +155,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a storage account resource array.",
 			},
 		},
@@ -220,6 +223,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "servicePlan",
 				Type:         "Microsoft.Web/serverfarms",
+				APIVersion:   "2024-04-01",
 				Existing:     true,
 				Description:  "Get App Service Plan Object",
 			},
@@ -273,18 +277,21 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "conditional_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Condition:    "deploy && environment == 'prod'",
 				Description:  "This is a conditional resource.",
 			},
 			{
 				SymbolicName: "loop_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Condition:    "deploy",
 				Description:  "This is a conditional loop resource.",
 			},
 			{
 				SymbolicName: "plain_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is an unconditional resource.",
 			},
 		},
@@ -347,17 +354,20 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName:    "idempotent_resource",
 				Type:            "Microsoft.Storage/storageAccounts",
+				APIVersion:      "2023-01-01",
 				OnlyIfNotExists: true,
 				Description:     "This is a resource that is only created if it does not exist.",
 			},
 			{
 				SymbolicName: "plain_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a plain resource.",
 			},
 			{
 				SymbolicName: "retry_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				RetryOn:      "['ServerError', 'Conflict'], 3",
 				Description:  "This is a resource with retry behavior.",
 			},
@@ -384,6 +394,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "existing_conditional",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Condition:    "deploy",
 				Existing:     true,
 				Description:  "This is a conditional existing resource.",
@@ -391,23 +402,27 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "existing_loop",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Existing:     true,
 				Description:  "This is an existing resource with a loop.",
 			},
 			{
 				SymbolicName: "existing_plain",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Existing:     true,
 				Description:  "This is a plain existing resource.",
 			},
 			{
 				SymbolicName: "new_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a new resource.",
 			},
 			{
 				SymbolicName:   "null_if_not_found",
 				Type:           "Microsoft.Storage/storageAccounts",
+				APIVersion:     "2023-01-01",
 				Existing:       true,
 				NullIfNotFound: true,
 				Description:    "This is an existing resource that is null if not found.",
@@ -416,6 +431,25 @@ func TestParseTemplates(t *testing.T) {
 		Metadata: &types.Metadata{
 			Name:        strPtr("existing-test"),
 			Description: strPtr("Template that exercises existing resources and @nullIfNotFound."),
+		},
+	}
+
+	batchSizeTemplate := &types.Template{
+		FileName: "testdata/batchsize.bicep",
+		Modules: []types.Module{
+			{SymbolicName: "batch_module", Source: "./modules/test_module/main.bicep", BatchSize: "2", Description: "This is a module loop with a batch size."},
+			{SymbolicName: "plain_module", Source: "./modules/test_module/main.bicep", Description: "This is a module loop without a batch size."},
+		},
+		Resources: []types.Resource{
+			{
+				SymbolicName: "batch_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", BatchSize: "1",
+				Description: "This is a resource loop with a batch size.",
+			},
+			{SymbolicName: "plain_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Description: "This is a plain resource."},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("batchsize-test"),
+			Description: strPtr("Template that exercises the @batchSize decorator."),
 		},
 	}
 
@@ -511,6 +545,15 @@ func TestParseTemplates(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "batch_size_template",
+			args: args{
+				bicepFile: "testdata/batchsize.bicep",
+				armFile:   "testdata/batchsize.json",
+			},
+			want:    batchSizeTemplate,
+			wantErr: false,
+		},
+		{
 			name: "non_existent_template",
 			args: args{
 				bicepFile: "testdata/non-existent.bicep",
@@ -585,6 +628,7 @@ func Test_parseBicepTemplate(t *testing.T) {
 				{
 					SymbolicName: "test_resource",
 					Type:         "Microsoft.Storage/storageAccounts",
+					APIVersion:   "2023-01-01",
 					Description:  "This is a test resource.",
 				},
 			},
@@ -597,18 +641,40 @@ func Test_parseBicepTemplate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "batch_size",
+			args: args{
+				bicepFile: "testdata/batchsize.bicep",
+			},
+			wantModules: []types.Module{
+				{SymbolicName: "batch_module", Source: "./modules/test_module/main.bicep", BatchSize: "2", Description: "This is a module loop with a batch size."},
+				{SymbolicName: "plain_module", Source: "./modules/test_module/main.bicep", Description: "This is a module loop without a batch size."},
+			},
+			wantResources: []types.Resource{
+				{
+					SymbolicName: "batch_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", BatchSize: "1",
+					Description: "This is a resource loop with a batch size.",
+				},
+				{SymbolicName: "plain_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Description: "This is a plain resource."},
+			},
+			wantVariables: []types.Variable{},
+			wantErr:       false,
+		},
+		{
 			name: "existing",
 			args: args{
 				bicepFile: "testdata/existing.bicep",
 			},
 			wantModules: []types.Module{},
 			wantResources: []types.Resource{
-				{SymbolicName: "existing_conditional", Type: "Microsoft.Storage/storageAccounts", Condition: "deploy", Existing: true, Description: "This is a conditional existing resource."},
-				{SymbolicName: "existing_loop", Type: "Microsoft.Storage/storageAccounts", Existing: true, Description: "This is an existing resource with a loop."},
-				{SymbolicName: "existing_plain", Type: "Microsoft.Storage/storageAccounts", Existing: true, Description: "This is a plain existing resource."},
-				{SymbolicName: "new_resource", Type: "Microsoft.Storage/storageAccounts", Description: "This is a new resource."},
 				{
-					SymbolicName: "null_if_not_found", Type: "Microsoft.Storage/storageAccounts", Existing: true, NullIfNotFound: true,
+					SymbolicName: "existing_conditional", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Condition: "deploy", Existing: true,
+					Description: "This is a conditional existing resource.",
+				},
+				{SymbolicName: "existing_loop", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, Description: "This is an existing resource with a loop."},
+				{SymbolicName: "existing_plain", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, Description: "This is a plain existing resource."},
+				{SymbolicName: "new_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Description: "This is a new resource."},
+				{
+					SymbolicName: "null_if_not_found", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, NullIfNotFound: true,
 					Description: "This is an existing resource that is null if not found.",
 				},
 			},
@@ -799,6 +865,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 			},
 		},
 		{
@@ -809,6 +876,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Condition:    "deploy && environment == 'prod'",
 			},
 		},
@@ -820,6 +888,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Existing:     true,
 			},
 		},
@@ -831,6 +900,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Existing:     true,
 				Condition:    "deploy",
 			},
@@ -843,6 +913,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Existing:     true,
 			},
 		},
@@ -854,6 +925,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Existing:     true,
 			},
 		},
@@ -865,6 +937,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Existing:     true,
 			},
 		},
@@ -875,6 +948,40 @@ func Test_parseResource(t *testing.T) {
 			},
 			want: &types.Resource{
 				SymbolicName: "existing",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+			},
+		},
+		{
+			name: "extension_resource_version",
+			args: args{
+				line: "resource group 'Microsoft.Graph/groups@v1.0' = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "group",
+				Type:         "Microsoft.Graph/groups",
+				APIVersion:   "v1.0",
+			},
+		},
+		{
+			name: "preview_api_version",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-05-01-preview' existing = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-05-01-preview",
+				Existing:     true,
+			},
+		},
+		{
+			name: "type_without_version",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts' = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
 			},
 		},
@@ -1004,6 +1111,7 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 		expectedRetryOn         string
 		expectedOnlyIfNotExists bool
 		expectedNullIfNotFound  bool
+		expectedBatchSize       string
 	}{
 		{
 			name:                    "retry_on_only",
@@ -1039,6 +1147,24 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 			expectedNullIfNotFound: true,
 		},
 		{
+			name:              "batch_size",
+			lines:             []string{"@batchSize(2)"},
+			expectedConsumed:  true,
+			expectedBatchSize: "2",
+		},
+		{
+			name:              "batch_size_sys_prefix_and_spacing",
+			lines:             []string{"@sys.batchSize( 10 )"},
+			expectedConsumed:  true,
+			expectedBatchSize: "10",
+		},
+		{
+			name:              "batch_size_expression",
+			lines:             []string{"@batchSize(max(1, 2))"},
+			expectedConsumed:  true,
+			expectedBatchSize: "max(1, 2)",
+		},
+		{
 			name:                    "not_a_decorator",
 			lines:                   []string{"@minLength(3)"},
 			expectedConsumed:        false,
@@ -1060,6 +1186,9 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 			if pending.retryOn != tt.expectedRetryOn {
 				t.Errorf("retryOn = %q, want %q", pending.retryOn, tt.expectedRetryOn)
 			}
+			if pending.batchSize != tt.expectedBatchSize {
+				t.Errorf("batchSize = %q, want %q", pending.batchSize, tt.expectedBatchSize)
+			}
 			if pending.nullIfNotFound != tt.expectedNullIfNotFound {
 				t.Errorf("nullIfNotFound = %v, want %v", pending.nullIfNotFound, tt.expectedNullIfNotFound)
 			}
@@ -1073,7 +1202,7 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 func Test_parseDeclarationLine_decoratorAttribution(t *testing.T) {
 	// Decorators pending before a module or variable declaration must not leak into it,
 	// and must only be applied to resource declarations.
-	pending := pendingDeclaration{description: "desc", retryOn: "['ServerError'], 3", onlyIfNotExists: true, nullIfNotFound: true}
+	pending := pendingDeclaration{description: "desc", retryOn: "['ServerError'], 3", onlyIfNotExists: true, nullIfNotFound: true, batchSize: "3"}
 
 	var modules []types.Module
 	var resources []types.Resource
@@ -1092,8 +1221,11 @@ func Test_parseDeclarationLine_decoratorAttribution(t *testing.T) {
 	if len(modules) != 1 || len(resources) != 1 || len(variables) != 1 {
 		t.Fatalf("declarations: got %d modules, %d resources, %d variables; want 1 of each", len(modules), len(resources), len(variables))
 	}
-	if resources[0].RetryOn != "['ServerError'], 3" || !resources[0].OnlyIfNotExists || !resources[0].NullIfNotFound {
+	if resources[0].RetryOn != "['ServerError'], 3" || !resources[0].OnlyIfNotExists || !resources[0].NullIfNotFound || resources[0].BatchSize != "3" {
 		t.Errorf("resource decorators not applied: %+v", resources[0])
+	}
+	if modules[0].BatchSize != "3" {
+		t.Errorf("module batch size = %q, want %q", modules[0].BatchSize, "3")
 	}
 	if modules[0].Description != "desc" || variables[0].Description != "desc" {
 		t.Errorf("description not applied: module %q, variable %q", modules[0].Description, variables[0].Description)
@@ -1170,6 +1302,9 @@ func compareModules(t *testing.T, got, want []types.Module) {
 		if got[i].Condition != want[i].Condition {
 			t.Errorf("Module[%d].Condition = %v, want %v", i, got[i].Condition, want[i].Condition)
 		}
+		if got[i].BatchSize != want[i].BatchSize {
+			t.Errorf("Module[%d].BatchSize = %v, want %v", i, got[i].BatchSize, want[i].BatchSize)
+		}
 		if got[i].Description != want[i].Description {
 			t.Errorf("Module[%d].Description = %v, want %v", i, got[i].Description, want[i].Description)
 		}
@@ -1203,6 +1338,12 @@ func compareResources(t *testing.T, got, want []types.Resource) {
 		}
 		if got[i].NullIfNotFound != want[i].NullIfNotFound {
 			t.Errorf("Resource[%d].NullIfNotFound = %v, want %v", i, got[i].NullIfNotFound, want[i].NullIfNotFound)
+		}
+		if got[i].APIVersion != want[i].APIVersion {
+			t.Errorf("Resource[%d].APIVersion = %v, want %v", i, got[i].APIVersion, want[i].APIVersion)
+		}
+		if got[i].BatchSize != want[i].BatchSize {
+			t.Errorf("Resource[%d].BatchSize = %v, want %v", i, got[i].BatchSize, want[i].BatchSize)
 		}
 		if got[i].Description != want[i].Description {
 			t.Errorf("Resource[%d].Description = %v, want %v", i, got[i].Description, want[i].Description)

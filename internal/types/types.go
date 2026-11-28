@@ -33,11 +33,12 @@ type Items struct {
 }
 
 // Module is a struct that contains the information about a module.
-// A module has a symbolic name, a source, an optional condition, and an optional description.
+// A module has a symbolic name, a source, an optional condition, an optional batch size, and an optional description.
 //
 // The symbolic name is the name of the module that is used to reference the module.
 // The source is either the path to the module file or the URL of the remote module.
 // The condition is the Bicep expression of a conditional deployment (module ... = if (condition) {...}).
+// BatchSize holds the argument of the @batchSize decorator of a module loop (e.g. "2").
 // The description is an optional description of the module.
 //
 // Example:
@@ -48,29 +49,34 @@ type Module struct {
 	SymbolicName string
 	Source       string
 	Condition    string
+	BatchSize    string
 	Description  string
 }
 
 // Resource is a struct that contains the information about a resource.
 // A resource has a symbolic name, a type, an optional condition,
-// optional decorators (@retryOn, @onlyIfNotExists, @nullIfNotFound), and an optional description.
+// an optional API version, optional decorators (@retryOn, @onlyIfNotExists, @nullIfNotFound, @batchSize), and an optional description.
 //
 // The symbolic name is the name of the resource that is used to reference the resource.
 // The type is the type of the resource (e.g. "Microsoft.Network/virtualNetworks").
+// APIVersion is the version of the resource type taken from the type string (e.g. "2023-05-01" or "v1.0").
 // The condition is the Bicep expression of a conditional deployment (resource ... = if (condition) {...}).
 // RetryOn holds the arguments of the @retryOn decorator (e.g. "['ServerError'], 3").
 // OnlyIfNotExists indicates whether the resource is annotated with @onlyIfNotExists().
 // Existing indicates whether the resource is a reference to an existing resource (declared with the existing keyword).
 // NullIfNotFound indicates whether the resource is annotated with @nullIfNotFound().
+// BatchSize holds the argument of the @batchSize decorator of a resource loop (e.g. "2").
 // The description is an optional description of the resource.
 type Resource struct {
 	SymbolicName    string
 	Type            string
+	APIVersion      string
 	Condition       string
 	RetryOn         string
 	OnlyIfNotExists bool
 	Existing        bool
 	NullIfNotFound  bool
+	BatchSize       string
 	Description     string
 }
 

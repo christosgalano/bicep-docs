@@ -21,8 +21,9 @@ const (
 )
 
 const (
-	flagYes         = "Yes"       // Shared value for all boolean flag columns (Sealed, Exportable).
-	conditionHeader = "Condition" // Header of the conditional-deployment column in the modules/resources tables.
+	flagYes         = "Yes"        // Shared value for all boolean flag columns (Sealed, Exportable).
+	conditionHeader = "Condition"  // Header of the conditional-deployment column in the modules/resources tables.
+	batchSizeHeader = "Batch Size" // Header of the @batchSize column in the modules/resources tables.
 )
 
 // String returns the string representation of the HeaderType.
@@ -119,61 +120,90 @@ func generateTableRow(row []string) string {
 	return builder.String()
 }
 
+// moduleColumns holds which optional columns of the modules table are shown.
+type moduleColumns struct {
+	condition bool
+	batchSize bool
+}
+
+// newModuleColumns reports which optional columns are used by at least one of the modules.
+func newModuleColumns(modules []types.Module) moduleColumns {
+	var cols moduleColumns
+	for i := range modules {
+		cols.condition = cols.condition || modules[i].Condition != ""
+		cols.batchSize = cols.batchSize || modules[i].BatchSize != ""
+	}
+	return cols
+}
+
+// headers returns the headers of the modules table for the shown columns.
+func (c moduleColumns) headers() []string {
+	headers := []string{"Symbolic Name", "Source"}
+	if c.condition {
+		headers = append(headers, conditionHeader)
+	}
+	if c.batchSize {
+		headers = append(headers, batchSizeHeader)
+	}
+	return append(headers, "Description")
+}
+
 // generateModulesSection converts a template's modules into a markdown table.
 // If the template has no modules, it returns an empty string.
 // The table headers are "Symbolic Name", "Source", and "Description".
-// A "Condition" column is added after "Source" if at least one module is conditional.
+// "Condition" and "Batch Size" columns are added after "Source" if at least one module uses the corresponding construct.
 // If an error occurs, it is returned along with an empty string.
 func generateModulesSection(template *types.Template) (string, error) {
 	if len(template.Modules) == 0 {
 		return "", nil
 	}
 
-	showCondition := false
-	for _, module := range template.Modules {
-		if module.Condition != "" {
-			showCondition = true
-			break
-		}
-	}
-
-	headers := []string{"Symbolic Name", "Source"}
-	if showCondition {
-		headers = append(headers, conditionHeader)
-	}
-	headers = append(headers, "Description")
-
+	cols := newModuleColumns(template.Modules)
 	rows := make([][]string, len(template.Modules))
-	for i, module := range template.Modules {
-		description := strings.ReplaceAll(module.Description, "\r\n", "\n")
-		description = strings.ReplaceAll(description, "\n", "<br>")
-		row := []string{module.SymbolicName, module.Source}
-		if showCondition {
-			row = append(row, formatBicepExpression(module.Condition))
-		}
-		rows[i] = append(row, description)
+	for i := range template.Modules {
+		rows[i] = moduleRow(&template.Modules[i], cols)
 	}
-	return NewMarkdownTable("Modules", H2, headers, rows).String(), nil
+	return NewMarkdownTable("Modules", H2, cols.headers(), rows).String(), nil
+}
+
+// moduleRow builds the markdown table row of a single module.
+// The condition and batch size columns are included only when the corresponding flag is set in cols.
+func moduleRow(module *types.Module, cols moduleColumns) []string {
+	description := strings.ReplaceAll(module.Description, "\r\n", "\n")
+	description = strings.ReplaceAll(description, "\n", "<br>")
+
+	row := []string{module.SymbolicName, module.Source}
+	if cols.condition {
+		row = append(row, formatBicepExpression(module.Condition))
+	}
+	if cols.batchSize {
+		row = append(row, module.BatchSize)
+	}
+	return append(row, description)
 }
 
 // resourceColumns holds which optional columns of the resources table are shown.
 type resourceColumns struct {
+	apiVersion      bool
 	condition       bool
 	retryOn         bool
 	onlyIfNotExists bool
 	existing        bool
 	nullIfNotFound  bool
+	batchSize       bool
 }
 
 // newResourceColumns reports which optional columns are used by at least one of the resources.
 func newResourceColumns(resources []types.Resource) resourceColumns {
 	var cols resourceColumns
 	for i := range resources {
+		cols.apiVersion = cols.apiVersion || resources[i].APIVersion != ""
 		cols.condition = cols.condition || resources[i].Condition != ""
 		cols.retryOn = cols.retryOn || resources[i].RetryOn != ""
 		cols.onlyIfNotExists = cols.onlyIfNotExists || resources[i].OnlyIfNotExists
 		cols.existing = cols.existing || resources[i].Existing
 		cols.nullIfNotFound = cols.nullIfNotFound || resources[i].NullIfNotFound
+		cols.batchSize = cols.batchSize || resources[i].BatchSize != ""
 	}
 	return cols
 }
@@ -185,11 +215,13 @@ func (c resourceColumns) headers() []string {
 		show   bool
 		header string
 	}{
+		{c.apiVersion, "API Version"},
 		{c.condition, conditionHeader},
 		{c.retryOn, "Retry On"},
 		{c.onlyIfNotExists, "Only If Not Exists"},
 		{c.existing, "Existing"},
 		{c.nullIfNotFound, "Null If Not Found"},
+		{c.batchSize, batchSizeHeader},
 	}
 	for _, column := range optional {
 		if column.show {
@@ -202,8 +234,8 @@ func (c resourceColumns) headers() []string {
 // generateResourcesSection converts a template's resources into a markdown table.
 // If the template has no resources, it returns an empty string.
 // The table headers are "Symbolic Name", "Type", and "Description".
-// "Condition", "Retry On", "Only If Not Exists", "Existing", and "Null If Not Found" columns
-// are added after "Type" if at least one resource uses the corresponding construct.
+// "API Version", "Condition", "Retry On", "Only If Not Exists", "Existing", "Null If Not Found", and "Batch Size"
+// columns are added after "Type" if at least one resource uses the corresponding construct.
 // If an error occurs, it is returned along with an empty string.
 func generateResourcesSection(template *types.Template) (string, error) {
 	if len(template.Resources) == 0 {
@@ -219,13 +251,16 @@ func generateResourcesSection(template *types.Template) (string, error) {
 }
 
 // resourceRow builds the markdown table row of a single resource.
-// The condition, decorator, and existing columns are included only when the corresponding flag is set in cols.
+// The API version, condition, decorator, existing, and batch size columns are included only when the corresponding flag is set in cols.
 func resourceRow(resource *types.Resource, cols resourceColumns) []string {
 	typeLink := fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
 	description := strings.ReplaceAll(resource.Description, "\r\n", "\n")
 	description = strings.ReplaceAll(description, "\n", "<br>")
 
 	row := []string{resource.SymbolicName, typeLink}
+	if cols.apiVersion {
+		row = append(row, resource.APIVersion)
+	}
 	if cols.condition {
 		row = append(row, formatBicepExpression(resource.Condition))
 	}
@@ -240,6 +275,9 @@ func resourceRow(resource *types.Resource, cols resourceColumns) []string {
 	}
 	if cols.nullIfNotFound {
 		row = append(row, yesOrEmpty(resource.NullIfNotFound))
+	}
+	if cols.batchSize {
+		row = append(row, resource.BatchSize)
 	}
 	return append(row, description)
 }
