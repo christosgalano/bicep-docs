@@ -139,6 +139,10 @@ func prepare(flags *pflag.FlagSet) (settings, string, error) {
 	}
 
 	s, err := resolveOptions(flags, cfg)
+	if err == nil && path != "" {
+		// Titles are relative to the config file, whatever the working directory is.
+		s.opts.TitleBase = filepath.Dir(path)
+	}
 	return s, path, err
 }
 

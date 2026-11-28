@@ -255,7 +255,7 @@ func TestGenerateDocs_pattern(t *testing.T) {
 			}
 
 			opts := types.Options{Sections: checkSections, Mode: types.ModeReplace, Pattern: tt.pattern, PatternExplicit: tt.pattern != "" && !tt.patternFromConfig}
-			err := GenerateDocs(input, filepath.Join(root, "ignored.md"), opts)
+			err := GenerateDocs(input, filepath.Join(root, "ignored.md"), &opts)
 			if !errors.Is(err, tt.expectedError) {
 				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
 			}
@@ -277,7 +277,7 @@ func TestGenerateDocs_pattern_keeps_existing_readme(t *testing.T) {
 	writeFixture(t, readme, handWritten)
 
 	opts := types.Options{Sections: checkSections, Mode: types.ModeReplace, Pattern: "*.module.bicep", PatternExplicit: true}
-	if err := GenerateDocs(root, "", opts); err != nil {
+	if err := GenerateDocs(root, "", &opts); err != nil {
 		t.Fatalf("generate: %v", err)
 	}
 
@@ -299,16 +299,16 @@ func TestGenerateDocs_pattern_check(t *testing.T) {
 	writeBicep(t, filepath.Join(root, "storage.bicep"))
 	opts := types.Options{Sections: checkSections, Mode: types.ModeReplace, Pattern: "*.bicep"}
 
-	if err := GenerateDocs(root, "", opts); err != nil {
+	if err := GenerateDocs(root, "", &opts); err != nil {
 		t.Fatalf("generate: %v", err)
 	}
 	opts.Check = true
-	if err := GenerateDocs(root, "", opts); err != nil {
+	if err := GenerateDocs(root, "", &opts); err != nil {
 		t.Fatalf("check after generate: %v", err)
 	}
 
 	writeFixture(t, filepath.Join(root, "storage.md"), "# outdated\n")
-	if err := GenerateDocs(root, "", opts); !errors.Is(err, ErrOutOfDate) {
+	if err := GenerateDocs(root, "", &opts); !errors.Is(err, ErrOutOfDate) {
 		t.Errorf("check with stale storage.md: got %v, want %v", err, ErrOutOfDate)
 	}
 }

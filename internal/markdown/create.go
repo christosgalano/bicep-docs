@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/christosgalano/bicep-docs/internal/types"
@@ -20,8 +21,12 @@ var ErrNilTemplate = errors.New("invalid template (nil)")
 // (see renderOutput): replace overwrites, inject only touches the region between the markers.
 // If the resulting content equals the current file content, no changes are made.
 // The options control verbosity, the sections to include, the decorator columns and the top-level title.
+// A nil opts is treated as the zero Options.
 // Returns an error if any operation fails; on malformed markers the file is left untouched.
-func CreateFile(filename string, template *types.Template, opts types.Options) error {
+func CreateFile(filename string, template *types.Template, opts *types.Options) error {
+	if opts == nil {
+		opts = &types.Options{}
+	}
 	output, fileExists, changed, err := render(filename, template, opts)
 	if err != nil {
 		return err
@@ -54,14 +59,19 @@ func CreateFile(filename string, template *types.Template, opts types.Options) e
 // Render computes the exact content CreateFile would write to filename, without writing anything.
 // It honours the same options as CreateFile (mode, title, sections, decorators).
 // The changed result is true when filename is missing or its current content differs from the returned content.
+// A nil opts is treated as the zero Options.
 // Returns an error if the template is nil, the file cannot be read or the existing markers are malformed.
-func Render(filename string, template *types.Template, opts types.Options) (content string, changed bool, err error) {
+func Render(filename string, template *types.Template, opts *types.Options) (content string, changed bool, err error) {
+	if opts == nil {
+		opts = &types.Options{}
+	}
 	content, _, changed, err = render(filename, template, opts)
 	return content, changed, err
 }
 
 // render is the shared implementation of CreateFile and Render; it additionally reports whether the file exists.
-func render(filename string, template *types.Template, opts types.Options) (output string, fileExists, changed bool, err error) {
+// The opts must not be nil.
+func render(filename string, template *types.Template, opts *types.Options) (output string, fileExists, changed bool, err error) {
 	if template == nil {
 		return "", false, false, ErrNilTemplate
 	}
@@ -115,16 +125,14 @@ func writeFile(filename, content string) error {
 	return nil
 }
 
-func buildMarkdownString(builder *strings.Builder, template *types.Template, opts types.Options) error {
+func buildMarkdownString(builder *strings.Builder, template *types.Template, opts *types.Options) error {
 	// Template metadata
 	if !opts.NoTitle {
-		var title *string
-		if template.Metadata == nil || template.Metadata.Name == nil || *template.Metadata.Name == "" {
-			title = &template.FileName
-		} else {
-			title = template.Metadata.Name
+		title := titlePath(template.FileName, opts.TitleBase)
+		if template.Metadata != nil && template.Metadata.Name != nil && *template.Metadata.Name != "" {
+			title = *template.Metadata.Name
 		}
-		fmt.Fprintf(builder, "# %s\n\n", *title)
+		fmt.Fprintf(builder, "# %s\n\n", title)
 	}
 
 	// Create a mapping between the section enum and the corresponding markdown function
@@ -175,6 +183,28 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, opt
 	builder.WriteString(result)
 
 	return nil
+}
+
+// titlePath returns the path of the Bicep file as shown in the title: relative to base (with forward slashes)
+// when base is set, so that the title does not depend on the working directory, and unchanged otherwise
+// (or when no relative path can be computed).
+func titlePath(fileName, base string) string {
+	if base == "" {
+		return fileName
+	}
+	absFile, err := filepath.Abs(fileName)
+	if err != nil {
+		return fileName
+	}
+	absBase, err := filepath.Abs(base)
+	if err != nil {
+		return fileName
+	}
+	rel, err := filepath.Rel(absBase, absFile)
+	if err != nil {
+		return fileName
+	}
+	return filepath.ToSlash(rel)
 }
 
 // estimateMarkdownSize estimates the size of the markdown file based on the template content and sections.

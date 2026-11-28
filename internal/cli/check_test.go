@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/christosgalano/bicep-docs/internal/markdown"
@@ -48,7 +49,7 @@ func generateReadme(t *testing.T, dir string, mode types.Mode) string {
 	t.Helper()
 	readme := filepath.Join(dir, "README.md")
 	opts := types.Options{Sections: checkSections, Mode: mode}
-	if err := GenerateDocs(filepath.Join(dir, "main.bicep"), readme, opts); err != nil {
+	if err := GenerateDocs(filepath.Join(dir, "main.bicep"), readme, &opts); err != nil {
 		t.Fatalf("failed to generate docs: %v", err)
 	}
 	return readme
@@ -171,7 +172,7 @@ func TestGenerateDocs_check(t *testing.T) {
 			input, output := tt.setup(t, root)
 			before := snapshotDir(t, root)
 
-			err := GenerateDocs(input, output, types.Options{Sections: checkSections, Mode: tt.mode, Check: true})
+			err := GenerateDocs(input, output, &types.Options{Sections: checkSections, Mode: tt.mode, Check: true})
 			if !errors.Is(err, tt.expectedError) {
 				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
 			}
@@ -197,12 +198,81 @@ func TestGenerateDocs_check_build_error(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "main.bicep"), "param = = =\n")
 
-	err := GenerateDocs(root, "", types.Options{Sections: checkSections, Mode: types.ModeReplace, Check: true})
+	err := GenerateDocs(root, "", &types.Options{Sections: checkSections, Mode: types.ModeReplace, Check: true})
 	if err == nil {
 		t.Fatal("expected a build error, got nil")
 	}
 	if errors.Is(err, ErrOutOfDate) {
 		t.Errorf("build error must not be reported as out of date: %v", err)
+	}
+}
+
+func TestGenerateDocs_check_build_error_still_reports_stale(t *testing.T) {
+	tests := []struct {
+		name           string
+		setup          func(t *testing.T, root string)
+		expectedStderr string
+	}{
+		{
+			name: "stale_and_broken",
+			setup: func(t *testing.T, root string) {
+				copyMainBicep(t, filepath.Join(root, "a"))
+				writeFixture(t, filepath.Join(root, "a", "README.md"), "# outdated\n")
+				writeFixture(t, filepath.Join(root, "b", "main.bicep"), "param = = =\n")
+			},
+			expectedStderr: "a/README.md: out of date\n",
+		},
+		{
+			name: "up_to_date_and_broken",
+			setup: func(t *testing.T, root string) {
+				copyMainBicep(t, filepath.Join(root, "a"))
+				generateReadme(t, filepath.Join(root, "a"), types.ModeReplace)
+				writeFixture(t, filepath.Join(root, "b", "main.bicep"), "param = = =\n")
+			},
+			expectedStderr: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "b"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			tt.setup(t, root)
+
+			var stderr bytes.Buffer
+			opts := types.Options{Sections: checkSections, Mode: types.ModeReplace, Check: true}
+			err := generateDocsFromDirectory(root, &opts, &stderr)
+			if err == nil {
+				t.Fatal("expected a build error, got nil")
+			}
+			if errors.Is(err, ErrOutOfDate) {
+				t.Errorf("build error must not be reported as out of date: %v", err)
+			}
+			want := strings.ReplaceAll(tt.expectedStderr, "a/", root+string(filepath.Separator)+"a"+string(filepath.Separator))
+			if stderr.String() != want {
+				t.Errorf("stderr: got %q, want %q", stderr.String(), want)
+			}
+		})
+	}
+}
+
+func TestGenerateDocs_nil_options(t *testing.T) {
+	root := t.TempDir()
+	bicep := copyMainBicep(t, root)
+	readme := filepath.Join(root, "README.md")
+
+	if err := GenerateDocs(bicep, readme, nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got, err := os.ReadFile(readme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The zero Options select no sections: only the title is generated.
+	if string(got) != "# test\n" {
+		t.Errorf("content: got %q, want %q", got, "# test\n")
 	}
 }
 

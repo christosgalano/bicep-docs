@@ -62,7 +62,7 @@ func TestRender(t *testing.T) {
 				}
 			}
 
-			content, changed, err := Render(filename, tt.tmpl, tt.opts)
+			content, changed, err := Render(filename, tt.tmpl, &tt.opts)
 			if !errors.Is(err, tt.expectedError) {
 				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
 			}
@@ -83,6 +83,48 @@ func TestRender(t *testing.T) {
 				t.Errorf("Render created %s", filename)
 			case tt.existing != nil && string(got) != *tt.existing:
 				t.Errorf("Render modified %s: got %q, want %q", filename, got, *tt.existing)
+			}
+		})
+	}
+}
+
+func Test_nil_options(t *testing.T) {
+	tmpl := &types.Template{FileName: "test.bicep"}
+	const expected = "# test.bicep\n"
+
+	tests := []struct {
+		name string
+		run  func(t *testing.T, filename string) (string, error)
+	}{
+		{
+			name: "render",
+			run: func(_ *testing.T, filename string) (string, error) {
+				content, _, err := Render(filename, tmpl, nil)
+				return content, err
+			},
+		},
+		{
+			name: "create_file",
+			run: func(t *testing.T, filename string) (string, error) {
+				if err := CreateFile(filename, tmpl, nil); err != nil {
+					return "", err
+				}
+				data, err := os.ReadFile(filename)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(data), nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.run(t, filepath.Join(t.TempDir(), "README.md"))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != expected {
+				t.Errorf("content: got %q, want %q", got, expected)
 			}
 		})
 	}

@@ -581,6 +581,14 @@ func Test_prepare(t *testing.T) {
 			if path != tt.expectedPath {
 				t.Errorf("config path: got %q, want %q", path, tt.expectedPath)
 			}
+			// The title of the documentation is relative to the directory of the config file, if there is one.
+			wantTitleBase := ""
+			if tt.expectedPath != "" {
+				wantTitleBase = filepath.Dir(tt.expectedPath)
+			}
+			if s.opts.TitleBase != wantTitleBase {
+				t.Errorf("title base: got %q, want %q", s.opts.TitleBase, wantTitleBase)
+			}
 			if s.opts.Mode != tt.expectedMode {
 				t.Errorf("mode: got %q, want %q", s.opts.Mode, tt.expectedMode)
 			}

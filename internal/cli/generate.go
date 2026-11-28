@@ -32,7 +32,12 @@ var ErrOutOfDate = errors.New("file(s) out of date; run bicep-docs to update")
 //
 // If opts.Check is set nothing is written: every target is compared with the content that a normal
 // run would produce, and an error wrapping ErrOutOfDate is returned if any of them is missing or stale.
-func GenerateDocs(input, output string, opts types.Options) error {
+//
+// A nil opts is treated as the zero Options.
+func GenerateDocs(input, output string, opts *types.Options) error {
+	if opts == nil {
+		opts = &types.Options{}
+	}
 	f, err := os.Stat(input)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -42,7 +47,7 @@ func GenerateDocs(input, output string, opts types.Options) error {
 	}
 
 	if f.IsDir() {
-		return generateDocsFromDirectory(input, opts)
+		return generateDocsFromDirectory(input, opts, os.Stderr)
 	}
 	if opts.PatternExplicit {
 		return ErrPatternWithFile
@@ -53,11 +58,13 @@ func GenerateDocs(input, output string, opts types.Options) error {
 // generateDocsFromDirectory processes the directory and its subdirectories recursively.
 //
 // Every '.bicep' file whose name matches opts.Pattern (default 'main.bicep') gets a Markdown file in the
-// same directory: 'README.md' for 'main.bicep' or the only match in the directory, '<stem>.md' otherwise.
+// same directory: 'README.md' for 'main.bicep', '<stem>.md' otherwise.
 // Hidden subdirectories are skipped.
 //
+// In check mode the out-of-date files are listed on stderr, also when another file fails to build.
+//
 //nolint:mnd // Sensible default.
-func generateDocsFromDirectory(dirPath string, opts types.Options) error {
+func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Writer) error {
 	pattern := opts.Pattern
 	if pattern == "" {
 		pattern = defaultPattern
@@ -92,13 +99,18 @@ func generateDocsFromDirectory(dirPath string, opts types.Options) error {
 		})
 	}
 
-	// Wait for all goroutines to finish and return the first non-nil error
-	if err := g.Wait(); err != nil {
-		return err
-	}
+	// Wait for all goroutines to finish
+	waitErr := g.Wait()
 
-	// In check mode, report every out-of-date file at once
-	return reportOutOfDate(os.Stderr, stale.paths)
+	// In check mode, report every out-of-date file at once, even if some other file failed to build:
+	// the user should not have to fix the build error to learn about them.
+	outOfDateErr := reportOutOfDate(stderr, stale.paths)
+
+	// The first error of a goroutine takes precedence over the out-of-date summary.
+	if waitErr != nil {
+		return waitErr
+	}
+	return outOfDateErr
 }
 
 // generateDocsFromBicepFile processes a Bicep template and creates/updates
@@ -117,7 +129,7 @@ func generateDocsFromDirectory(dirPath string, opts types.Options) error {
 // BEGIN/END markers is updated, depending on opts.Mode.
 //
 // In check mode (opts.Check) the file is only compared, never written; see checkBicepFile.
-func generateDocsFromBicepFile(bicepFile, markdownFile string, opts types.Options) error {
+func generateDocsFromBicepFile(bicepFile, markdownFile string, opts *types.Options) error {
 	if opts.Check {
 		stale, err := checkBicepFile(bicepFile, markdownFile, opts)
 		if err != nil {
@@ -144,7 +156,7 @@ func generateDocsFromBicepFile(bicepFile, markdownFile string, opts types.Option
 
 // checkBicepFile reports whether markdownFile is missing or differs from what a normal run would write.
 // It never writes anything. In verbose mode an up-to-date file is announced on stdout.
-func checkBicepFile(bicepFile, markdownFile string, opts types.Options) (stale bool, err error) {
+func checkBicepFile(bicepFile, markdownFile string, opts *types.Options) (stale bool, err error) {
 	tmpl, err := loadTemplate(bicepFile)
 	if err != nil {
 		return false, err

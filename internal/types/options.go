@@ -55,6 +55,9 @@ type Options struct {
 	Sections []Section
 	// Mode selects how the output file is written; the zero value behaves as ModeAuto.
 	Mode Mode
+	// TitleBase is the directory the file path used as the title (when the template has no name) is relative to.
+	// It is the directory of the config file when one is used; empty means the path is used as given.
+	TitleBase string
 	// Pattern is the basename glob selecting Bicep files in directory mode; empty means "main.bicep".
 	// It is only used for directory input.
 	Pattern string

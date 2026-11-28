@@ -84,7 +84,7 @@ Azure CLI or Bicep CLI need to be installed.
 			return nil
 		},
 		Run: func(_ *cobra.Command, _ []string) {
-			if err := GenerateDocs(resolved.input, resolved.output, resolved.opts); err != nil {
+			if err := GenerateDocs(resolved.input, resolved.output, &resolved.opts); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
 			}

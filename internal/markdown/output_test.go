@@ -184,7 +184,7 @@ func TestCreateFile_modes(t *testing.T) {
 				}
 			}
 			tt.opts.Sections = sections
-			err := CreateFile(path, tmpl, tt.opts)
+			err := CreateFile(path, tmpl, &tt.opts)
 			if !errors.Is(err, tt.expectedError) {
 				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
 			}
@@ -210,7 +210,7 @@ func TestCreateFile_idempotent(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "README.md")
 			opts := types.Options{Mode: mode, Sections: []types.Section{types.DescriptionSection}}
-			if err := CreateFile(path, tmpl, opts); err != nil {
+			if err := CreateFile(path, tmpl, &opts); err != nil {
 				t.Fatal(err)
 			}
 			first, err := os.ReadFile(path)
@@ -221,7 +221,7 @@ func TestCreateFile_idempotent(t *testing.T) {
 			if err := os.Chmod(path, 0o400); err != nil {
 				t.Fatal(err)
 			}
-			if err := CreateFile(path, tmpl, opts); err != nil {
+			if err := CreateFile(path, tmpl, &opts); err != nil {
 				t.Fatalf("second run: %v", err)
 			}
 			second, err := os.ReadFile(path)
@@ -254,7 +254,46 @@ func Test_buildMarkdownString_no_title(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var sb strings.Builder
 			opts := types.Options{Sections: []types.Section{types.DescriptionSection}, NoTitle: tt.noTitle}
-			if err := buildMarkdownString(&sb, tmpl, opts); err != nil {
+			if err := buildMarkdownString(&sb, tmpl, &opts); err != nil {
+				t.Fatal(err)
+			}
+			if sb.String() != tt.expectedResult {
+				t.Errorf("got %q, want %q", sb.String(), tt.expectedResult)
+			}
+		})
+	}
+}
+
+func Test_buildMarkdownString_title_base(t *testing.T) {
+	abs, err := filepath.Abs("conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := "named"
+
+	tests := []struct {
+		name           string
+		fileName       string
+		metadataName   *string
+		titleBase      string
+		expectedResult string
+	}{
+		{name: "no_base_keeps_path_as_given", fileName: filepath.Join("conf", "bicep", "main.bicep"), expectedResult: "# conf/bicep/main.bicep\n"},
+		{name: "relative_to_relative_base", fileName: filepath.Join("conf", "bicep", "main.bicep"), titleBase: "conf", expectedResult: "# bicep/main.bicep\n"},
+		{name: "relative_to_dot_base", fileName: filepath.Join("bicep", "main.bicep"), titleBase: ".", expectedResult: "# bicep/main.bicep\n"},
+		{name: "relative_file_to_absolute_base", fileName: filepath.Join("conf", "bicep", "main.bicep"), titleBase: abs, expectedResult: "# bicep/main.bicep\n"},
+		{name: "absolute_file_to_relative_base", fileName: filepath.Join(abs, "bicep", "main.bicep"), titleBase: "conf", expectedResult: "# bicep/main.bicep\n"},
+		{name: "file_outside_base", fileName: filepath.Join("src", "main.bicep"), titleBase: "conf", expectedResult: "# ../src/main.bicep\n"},
+		{name: "metadata_name_wins", fileName: filepath.Join("conf", "main.bicep"), metadataName: &named, titleBase: "conf", expectedResult: "# named\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpl := &types.Template{FileName: tt.fileName}
+			if tt.metadataName != nil {
+				tmpl.Metadata = &types.Metadata{Name: tt.metadataName}
+			}
+			var sb strings.Builder
+			if err := buildMarkdownString(&sb, tmpl, &types.Options{TitleBase: tt.titleBase}); err != nil {
 				t.Fatal(err)
 			}
 			if sb.String() != tt.expectedResult {
