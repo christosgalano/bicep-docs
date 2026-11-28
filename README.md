@@ -13,6 +13,17 @@
 - [Installation](#installation)
 - [Requirements](#requirements)
 - [Usage](#usage)
+  - [Arguments](#arguments)
+  - [Output modes](#output-modes)
+  - [Directory input and --pattern](#directory-input-and---pattern)
+  - [Checking documentation is up to date](#checking-documentation-is-up-to-date)
+  - [Config file](#config-file)
+  - [Example usage](#example-usage)
+  - [Documentation format](#documentation-format)
+- [CI integration](#ci-integration)
+  - [GitHub Action](#github-action)
+  - [pre-commit hook](#pre-commit-hook)
+- [bicep-docs vs bicep docs generate](#bicep-docs-vs-bicep-docs-generate)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -62,27 +73,128 @@ Given an input Bicep file or directory, it parses the file(s) and generates corr
 
 This can be used to automatically create and update documentation for your Bicep templates.
 
-If the input is a directory, then for each `main.bicep` it will generate a `README.md` in the same directory. This happens recursively for all subdirectories.
+If the input is a directory, then for each `main.bicep` it will generate a `README.md` in the same directory. This happens recursively for all subdirectories (use `--pattern` to document other files, see [below](#directory-input-and---pattern)).
 
 If the input is a Bicep file, the output must be a file; otherwise, an error will be returned.
 
 The default value for the output is `README.md`, relative to the directory where the command is executed.
 
-**CAUTION:** If the Markdown file already exists, it will be **overwritten**.
+**CAUTION:** By default (`--mode auto`), if the Markdown file already exists and has no [markers](#output-modes), it will be **overwritten**. To keep the rest of the file untouched, use the [inject mode](#output-modes).
 
 ### Arguments
 
-Regarding the arguments `--include-sections` and `--exclude-sections`, the available sections are: `description`, `usage`, `modules`, `resources`, `parameters`, `udfs`, `uddts`, `variables`, `outputs`.
+Regarding the arguments `--include-sections` and `--exclude-sections`, the available sections are: `description`, `usage`, `modules`, `resources`, `extensions`, `parameters`, `uddts`, `udfs`, `variables`, `outputs`.
 
-The default sections ordered are `description,usage,modules,resources,parameters,udfs,uddts,variables,outputs`. The default input for`--exclude-sections` is `''`.  This ensures backward compatibility with the previous version.
+The default sections ordered are `description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs`. The default input for `--exclude-sections` is `''`.  This ensures backward compatibility with the previous version.
 
 The order of the sections is respected when including them.
 
-When excluding sections, the result will be the default sections minus the excluded ones (e.g. `--exclude-sections description,usage` will include `modules,resources,parameters,udfs,uddts,variables,outputs` in that order).
+When excluding sections, the result will be the default sections minus the excluded ones (e.g. `--exclude-sections description,usage` will include `modules,resources,extensions,parameters,uddts,udfs,variables,outputs` in that order).
 
-Both arguments cannot be provided at the same time, unless the `--include-sections` argument is the same as the default sections (e.g. `--include-sections description,usage,modules,resources,parameters,udfs,uddts,variables,outputs`).
+Both arguments cannot be provided at the same time, unless the `--include-sections` argument is the same as the default sections (e.g. `--include-sections description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs`).
 
 The `--show-all-decorators` flag can be used to include additional columns in the documentation tables showing constraint information from Bicep decorators (allowed values, min/max constraints, exportable status, etc.). By default, these details are hidden to keep the documentation concise.
+
+The `--no-title` flag omits the top-level `# <name>` heading from the generated documentation. This is handy when the output is injected into a file that already has its own title.
+
+The `--mode` flag controls how the output file is written (see [Output modes](#output-modes)).
+
+The `--pattern` flag selects which files are documented when the input is a directory (see [Directory input and --pattern](#directory-input-and---pattern)).
+
+The `--check` flag verifies the documentation without writing it (see [Checking documentation is up to date](#checking-documentation-is-up-to-date)).
+
+The `--config`/`-c` flag loads settings from a YAML file (see [Config file](#config-file)).
+
+### Output modes
+
+The `--mode` flag accepts the following values:
+
+| Mode      | Behavior                                                                                                                                  |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto`    | The default. Behaves as `inject` if the existing file contains the markers, otherwise as `replace`.                                       |
+| `replace` | Overwrites the whole file with the generated documentation.                                                                               |
+| `inject`  | Updates only the content between the markers and keeps everything else untouched. See below for what happens when there are no markers.   |
+
+The markers are:
+
+```markdown
+<!-- BEGIN_BICEP_DOCS -->
+<!-- END_BICEP_DOCS -->
+```
+
+Each marker must appear exactly once, alone on its own line, and `BEGIN` must come before `END`. Malformed markers (a missing, duplicated or misordered marker) are reported as an error and the file is left untouched.
+
+The generated content follows the line endings of the existing file, so a file with CRLF line endings stays CRLF (and `--check` works on Windows checkouts).
+
+In `inject` mode, if the file has no markers, a marked block containing the documentation is appended to the end of the file. If the file does not exist, it is created with the marked block.
+
+For example, to keep a hand-written README and let bicep-docs maintain only a part of it:
+
+```markdown
+# My module
+
+Hand-written introduction.
+
+<!-- BEGIN_BICEP_DOCS -->
+<!-- END_BICEP_DOCS -->
+
+Hand-written notes.
+```
+
+```bash
+bicep-docs --input main.bicep --no-title
+```
+
+### Directory input and --pattern
+
+When the input is a directory, `--pattern` selects the Bicep files to document. It is a basename glob (default `main.bicep`), e.g. `--pattern '*.bicep'` or `--pattern '*.module.bicep'`.
+
+- Only files with the `.bicep` extension are matched, and hidden directories (starting with a `.`) are skipped
+- Each match gets a Markdown file next to it: `README.md` only for `main.bicep`, and `<stem>.md` for every other match (e.g. `storage.module.bicep` produces `storage.module.md`)
+- If two matches would write the same output file (compared case-insensitively), an error is returned
+- Providing `--pattern` together with a file input is an error
+
+```bash
+bicep-docs --input ./bicep --pattern '*.module.bicep'
+```
+
+### Checking documentation is up to date
+
+The `--check` flag verifies that the documentation is up to date without writing anything. Every missing or out-of-date file is listed on stderr and the exit code is `1`; otherwise the exit code is `0`. This makes it suitable for detecting documentation drift in CI (see [CI integration](#ci-integration)).
+
+```bash
+bicep-docs --input ./bicep --check
+```
+
+`--check` is a command-line-only option and cannot be set in the config file.
+
+### Config file
+
+Settings can be provided in a YAML file. bicep-docs reads `.bicep-docs.yaml` (or `.bicep-docs.yml`) from the directory where it is run, if present; use `--config`/`-c` to load a different file.
+
+```yaml
+# .bicep-docs.yaml
+input: ./bicep
+output: docs/README.md        # ignored if input is a directory
+mode: auto                    # auto | replace | inject
+pattern: "*.bicep"            # directory input only
+include-sections:             # or exclude-sections, not both
+  - description
+  - parameters
+  - outputs
+show-all-decorators: true
+no-title: false
+verbose: false
+```
+
+All keys are optional: `input`, `output`, `mode`, `pattern`, `include-sections`, `exclude-sections`, `show-all-decorators`, `no-title` and `verbose`. Unknown keys and values of the wrong type are rejected. An annotated example can be found in [examples/config](examples/config/.bicep-docs.yaml).
+
+- Precedence: flags on the command line > config file > defaults
+- Setting `--include-sections` or `--exclude-sections` on the command line replaces **both** section keys of the config file
+- Relative `input` and `output` paths are resolved against the directory of the config file, not the working directory
+- `--input` may be omitted when the config file provides `input`
+- When `input` comes from the config file and no output is set (flag or config), the default output is `README.md` next to the input file; without a config file, it is `README.md` relative to the directory where the command is executed
+- When a config file is used, the title of a template without a `metadata name` is derived from a path relative to the config file's directory
 
 ### Example usage
 
@@ -113,13 +225,37 @@ bicep-docs --input main.bicep --exclude-sections udfs,uddts
 Parse a Bicep file and generate a README.md including only the resources and modules in that order:
 
 ```bash
-bicep-docs ---input main.bicep --include-sections resources,modules
+bicep-docs --input main.bicep --include-sections resources,modules
 ```
 
 Parse a Bicep file and generate comprehensive documentation with all decorator information:
 
 ```bash
 bicep-docs --input main.bicep --show-all-decorators
+```
+
+Update only the marked region of an existing file, without a title:
+
+```bash
+bicep-docs --input main.bicep --output docs.md --mode inject --no-title
+```
+
+Document every `*.bicep` file in a directory:
+
+```bash
+bicep-docs --input ./bicep --pattern '*.bicep'
+```
+
+Fail if any documentation is out of date:
+
+```bash
+bicep-docs --input ./bicep --check
+```
+
+Use a config file:
+
+```bash
+bicep-docs --config ./.bicep-docs.yaml
 ```
 
 More examples can be found in the [examples](examples) directory.
@@ -146,6 +282,10 @@ table of modules
 ## Resources
 
 table of resources
+
+## Extensions
+
+table of extensions
 
 ## Parameters
 
@@ -228,6 +368,18 @@ The tool documents deployment-behavior constructs on resources and modules:
 - Variables annotated with `@export()` are marked in an "Exportable" column of the variables table when the `--show-all-decorators` flag is used
 - Descriptions of exported variables are preserved even when the variable's description is only present in the compiled ARM template
 
+### Resources, extensions, and imported items
+
+- The resources table has an "API Version" column
+- Existing resources are flagged in an "Existing" column, `nullIfNotFound` in a "Null If Not Found" column, and `@batchSize` in a "Batch Size" column. These columns are shown only when at least one resource uses them
+- The modules table likewise gets a "Batch Size" column when a module uses `@batchSize`
+- Types of Microsoft Graph resources (`Microsoft.Graph/...`) link to the Microsoft Graph Bicep reference
+- The extensions section lists every extension declared in the template with its alias, provider and version
+- Types and functions imported from other Bicep files are documented with a "Source" column showing the file they come from. The column is shown only when at least one item is imported, and the compiler-generated namespace prefix (e.g. `_1.`) is stripped from imported names
+- Resource-derived types are rendered in Bicep syntax, e.g. `resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties`
+- The usage section emits valid Bicep syntax: default values are rendered as Bicep literals and expressions, so the former note about bracket-enclosed strings is no longer needed
+- If the Bicep build fails, every reported error diagnostic is shown, not only the first one
+
 ### Folder structure
 
 This tool is extremely useful if you are following this structure for your Bicep projects:
@@ -249,6 +401,52 @@ This tool is extremely useful if you are following this structure for your Bicep
 │   │   │   └── README.md
 │   │   └── ...
 ```
+
+## CI integration
+
+Documentation can drift from the templates over time. Use `--check` in CI to fail when it does. In both integrations below the Bicep CLI or the Azure CLI (`az`) must be available on `PATH`.
+
+### GitHub Action
+
+```yaml
+- uses: actions/checkout@v4
+- uses: christosgalano/bicep-docs@v1.9.0
+  with:
+    input: ./bicep
+    check: true
+```
+
+| Input          | Description                                                                          | Default        |
+| -------------- | ------------------------------------------------------------------------------------ | -------------- |
+| `version`      | bicep-docs release tag to install (e.g. `v1.9.0`), or `latest`                        | `latest`       |
+| `input`        | Bicep file or directory to document                                                  | `.`            |
+| `args`         | Extra arguments passed to bicep-docs                                                 | `''`           |
+| `check`        | When `true`, pass `--check` so the step fails if the documentation is out of date    | `false`        |
+| `install`      | When `false`, skip the download and use the bicep-docs already available on `PATH`   | `true`         |
+| `github-token` | Token used to download the release (avoids API rate limits)                          | `github.token` |
+
+The action installs bicep-docs from the GitHub releases (this requires the GitHub CLI, `gh`, which is available on GitHub-hosted runners). If neither `bicep` nor `az` is on `PATH`, the action reports an error; if only `az` is found, it runs `az bicep install`.
+
+### pre-commit hook
+
+```yaml
+repos:
+  - repo: https://github.com/christosgalano/bicep-docs
+    rev: v1.9.0
+    hooks:
+      - id: bicep-docs
+```
+
+The hook runs `bicep-docs --input .` whenever a `.bicep` file changes, so it updates the documentation (a commit that changes it is stopped so you can stage the result). It builds bicep-docs with Go, so Go must be installed; add `args` to override the default arguments, for example `args: [--input, ./bicep, --check]`.
+
+## bicep-docs vs bicep docs generate
+
+Bicep v0.47 and later ships an experimental `bicep docs generate` command. bicep-docs is a separate, standalone tool that focuses on:
+
+- zero-config output with sensible defaults
+- an inject mode that updates only a marked region of an existing file
+- `--check` for drift detection in CI, together with a GitHub Action and a pre-commit hook
+- documenting non-exported variables and functions as well
 
 ## Contributing
 
