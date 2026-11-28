@@ -23,12 +23,14 @@ var (
 	mode              string
 	noTitle           bool
 	check             bool
+	pattern           string
 )
 
 // CLI variables.
 var (
 	sections   []types.Section
 	parsedMode types.Mode
+	patternSet bool // whether --pattern was given explicitly (set in PreRunE)
 )
 
 // CLI constants.
@@ -46,6 +48,11 @@ var rootCmd = &cobra.Command{
 It parses Bicep files or directories to produce Markdown documentation. For directories,
 it processes all main.bicep files, creating README.md in each directory containing a main.bicep file.
 For single Bicep files, it generates a README.md in the same directory unless an output path is specified.
+
+Use --pattern (directory input only) to select other files than main.bicep, e.g. --pattern '*.bicep'.
+The pattern is a basename glob and only '.bicep' files are matched; hidden directories are skipped.
+Each match gets a Markdown file next to it: README.md for main.bicep or when it is the only match in its
+directory, otherwise <name>.md (storage.module.bicep -> storage.module.md).
 
 Output modes (--mode):
   auto     inject if the existing file contains the markers below, otherwise replace (default)
@@ -75,8 +82,15 @@ Azure CLI or Bicep CLI need to be installed.
 }
 
 // currentOptions assembles the generation options from the parsed CLI flags.
+//
+// The pattern is only passed on when --pattern was set explicitly, so that GenerateDocs can reject it for file input.
 func currentOptions() types.Options {
+	explicitPattern := ""
+	if patternSet {
+		explicitPattern = pattern
+	}
 	return types.Options{
+		Pattern:           explicitPattern,
 		Verbose:           verbose,
 		Sections:          sections,
 		ShowAllDecorators: showAllDecorators,
@@ -179,7 +193,18 @@ func init() {
 		"do not write anything; exit with code 1 and list the files that are missing or out of date",
 	)
 
+	// pattern - optional
+	rootCmd.Flags().StringVar(
+		&pattern,
+		"pattern",
+		defaultPattern,
+		"basename glob selecting the Bicep files to document when input is a directory (e.g. '*.bicep', '*.module.bicep'); "+
+			"only '.bicep' files are matched; invalid with a file input",
+	)
+
 	rootCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		patternSet = cmd.Flags().Changed("pattern")
+
 		// Check for mutual exclusivity of include and exclude flags
 		if includeSections != defaultSections && excludeSections != "" {
 			return fmt.Errorf("include and exclude arguments cannot be provided simultaneously (even with default input for include)")

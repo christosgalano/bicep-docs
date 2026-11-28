@@ -4,9 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"sync"
@@ -23,7 +21,8 @@ var ErrOutOfDate = errors.New("file(s) out of date; run bicep-docs to update")
 
 // GenerateDocs generates documentation based on the input file or directory.
 //
-// If the input is a directory, it generates documentation for all 'main.bicep' files in the directory.
+// If the input is a directory, it generates documentation for all files matching opts.Pattern
+// (default 'main.bicep') in the directory tree. A non-empty opts.Pattern with a file input is an error.
 // If the input is a Bicep file, it generates documentation for that file only.
 //
 // The output is used only when the input is a Bicep file; in other cases it is always set to 'README.md'.
@@ -45,42 +44,52 @@ func GenerateDocs(input, output string, opts types.Options) error {
 	if f.IsDir() {
 		return generateDocsFromDirectory(input, opts)
 	}
+	if opts.Pattern != "" {
+		return ErrPatternWithFile
+	}
 	return generateDocsFromBicepFile(input, output, opts)
 }
 
 // generateDocsFromDirectory processes the directory and its subdirectories recursively.
 //
-// For each 'main.bicep' file, it creates/updates a 'README.md' file in the same directory.
+// Every '.bicep' file whose name matches opts.Pattern (default 'main.bicep') gets a Markdown file in the
+// same directory: 'README.md' for 'main.bicep' or the only match in the directory, '<stem>.md' otherwise.
+// Hidden subdirectories are skipped.
 //
 //nolint:mnd // Sensible default.
 func generateDocsFromDirectory(dirPath string, opts types.Options) error {
+	pattern := opts.Pattern
+	if pattern == "" {
+		pattern = defaultPattern
+	}
+	if err := validatePattern(pattern); err != nil {
+		return err
+	}
+
+	matches, err := findMatches(dirPath, pattern)
+	if err != nil {
+		return err
+	}
+	targets, err := planTargets(matches)
+	if err != nil {
+		return err
+	}
+
 	g := new(errgroup.Group)
 	g.SetLimit(runtime.GOMAXPROCS(0) * 10)
 	var stale staleFiles
 
-	// Traverse the directory and process each main.bicep file
-	err := filepath.WalkDir(dirPath, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
+	for _, t := range targets {
+		g.Go(func() error {
+			if !opts.Check {
+				return generateDocsFromBicepFile(t.bicep, t.markdown, opts)
+			}
+			isStale, err := checkBicepFile(t.bicep, t.markdown, opts)
+			if isStale {
+				stale.add(t.markdown)
+			}
 			return err
-		}
-		if !d.IsDir() && d.Name() == "main.bicep" {
-			// Create a README.md file in the same directory as the main.bicep file
-			markdownFile := filepath.Join(filepath.Dir(path), "README.md")
-			g.Go(func() error {
-				if !opts.Check {
-					return generateDocsFromBicepFile(path, markdownFile, opts)
-				}
-				isStale, err := checkBicepFile(path, markdownFile, opts)
-				if isStale {
-					stale.add(markdownFile)
-				}
-				return err
-			})
-		}
-		return nil
-	})
-	if err != nil {
-		return err
+		})
 	}
 
 	// Wait for all goroutines to finish and return the first non-nil error

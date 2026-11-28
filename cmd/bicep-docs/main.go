@@ -63,6 +63,10 @@ Parse a Bicep file and generate a README.md including only the resources and mod
 
 	bicep-docs ---input main.bicep --include-sections resources,modules
 
+Parse a directory and document every Bicep module file, e.g. storage.module.bicep -> storage.module.md:
+
+	bicep-docs -i ./bicep --pattern '*.module.bicep'
+
 Check that the documentation is up to date without writing anything (exits with code 1 otherwise):
 
 	bicep-docs -i ./bicep --check

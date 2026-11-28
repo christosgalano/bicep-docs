@@ -37,17 +37,22 @@ func (m Mode) String() string {
 }
 
 // Options holds the settings that control documentation generation.
+//
+// The fields are ordered to keep the struct small (it is passed by value): booleans first, then the larger fields.
 type Options struct {
 	// Verbose enables informational messages on stdout.
 	Verbose bool
-	// Sections lists the sections to include, in order.
-	Sections []Section
 	// ShowAllDecorators includes all decorator columns in the output tables.
 	ShowAllDecorators bool
-	// Mode selects how the output file is written; the zero value behaves as ModeAuto.
-	Mode Mode
 	// NoTitle omits the top-level "# <name>" heading.
 	NoTitle bool
 	// Check reports files that are missing or out of date instead of writing them.
 	Check bool
+	// Sections lists the sections to include, in order.
+	Sections []Section
+	// Mode selects how the output file is written; the zero value behaves as ModeAuto.
+	Mode Mode
+	// Pattern is the basename glob selecting Bicep files in directory mode; empty means "main.bicep".
+	// It is only meaningful for directory input and must be left empty for a single file.
+	Pattern string
 }
