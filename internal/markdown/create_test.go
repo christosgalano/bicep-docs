@@ -809,6 +809,38 @@ func TestCreateFile(t *testing.T) {
 			checkFile: "./testdata/decorators.md",
 		},
 		{
+			name: "existing resources",
+			args: args{
+				filename: "existing.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Resources: []types.Resource{
+						{
+							SymbolicName: "existing_plain",
+							Type:         "Microsoft.Storage/storageAccounts",
+							Existing:     true,
+							Description:  "This is a plain existing resource.",
+						},
+						{
+							SymbolicName:   "null_if_not_found",
+							Type:           "Microsoft.Storage/storageAccounts",
+							Existing:       true,
+							NullIfNotFound: true,
+							Description:    "This is an existing resource that is null if not found.",
+						},
+						{
+							SymbolicName: "new_resource",
+							Type:         "Microsoft.Web/serverfarms",
+							Description:  "This is a new resource.",
+						},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/existing.md",
+		},
+		{
 			name: "given path is a directory",
 			args: args{
 				filename:          "testdata",

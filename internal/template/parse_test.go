@@ -220,6 +220,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "servicePlan",
 				Type:         "Microsoft.Web/serverfarms",
+				Existing:     true,
 				Description:  "Get App Service Plan Object",
 			},
 		},
@@ -367,6 +368,57 @@ func TestParseTemplates(t *testing.T) {
 		},
 	}
 
+	existingTemplate := &types.Template{
+		FileName: "testdata/existing.bicep",
+		Parameters: []types.Parameter{
+			{
+				Name:         "deploy",
+				Type:         "bool",
+				DefaultValue: true,
+				Metadata: &types.Metadata{
+					Description: strPtr("Whether to look up the optional resources."),
+				},
+			},
+		},
+		Resources: []types.Resource{
+			{
+				SymbolicName: "existing_conditional",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Condition:    "deploy",
+				Existing:     true,
+				Description:  "This is a conditional existing resource.",
+			},
+			{
+				SymbolicName: "existing_loop",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Existing:     true,
+				Description:  "This is an existing resource with a loop.",
+			},
+			{
+				SymbolicName: "existing_plain",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Existing:     true,
+				Description:  "This is a plain existing resource.",
+			},
+			{
+				SymbolicName: "new_resource",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Description:  "This is a new resource.",
+			},
+			{
+				SymbolicName:   "null_if_not_found",
+				Type:           "Microsoft.Storage/storageAccounts",
+				Existing:       true,
+				NullIfNotFound: true,
+				Description:    "This is an existing resource that is null if not found.",
+			},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("existing-test"),
+			Description: strPtr("Template that exercises existing resources and @nullIfNotFound."),
+		},
+	}
+
 	type args struct {
 		bicepFile string
 		armFile   string
@@ -447,6 +499,15 @@ func TestParseTemplates(t *testing.T) {
 				armFile:   "testdata/decorators.json",
 			},
 			want:    decoratorsTemplate,
+			wantErr: false,
+		},
+		{
+			name: "existing_template",
+			args: args{
+				bicepFile: "testdata/existing.bicep",
+				armFile:   "testdata/existing.json",
+			},
+			want:    existingTemplate,
 			wantErr: false,
 		},
 		{
@@ -534,6 +595,25 @@ func Test_parseBicepTemplate(t *testing.T) {
 				},
 			},
 			wantErr: false,
+		},
+		{
+			name: "existing",
+			args: args{
+				bicepFile: "testdata/existing.bicep",
+			},
+			wantModules: []types.Module{},
+			wantResources: []types.Resource{
+				{SymbolicName: "existing_conditional", Type: "Microsoft.Storage/storageAccounts", Condition: "deploy", Existing: true, Description: "This is a conditional existing resource."},
+				{SymbolicName: "existing_loop", Type: "Microsoft.Storage/storageAccounts", Existing: true, Description: "This is an existing resource with a loop."},
+				{SymbolicName: "existing_plain", Type: "Microsoft.Storage/storageAccounts", Existing: true, Description: "This is a plain existing resource."},
+				{SymbolicName: "new_resource", Type: "Microsoft.Storage/storageAccounts", Description: "This is a new resource."},
+				{
+					SymbolicName: "null_if_not_found", Type: "Microsoft.Storage/storageAccounts", Existing: true, NullIfNotFound: true,
+					Description: "This is an existing resource that is null if not found.",
+				},
+			},
+			wantVariables: []types.Variable{},
+			wantErr:       false,
 		},
 		{
 			name: "func_description_does_not_leak_to_variable",
@@ -733,6 +813,72 @@ func Test_parseResource(t *testing.T) {
 			},
 		},
 		{
+			name: "existing_plain",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Existing:     true,
+			},
+		},
+		{
+			name: "existing_conditional",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing = if (deploy) {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Existing:     true,
+				Condition:    "deploy",
+			},
+		},
+		{
+			name: "existing_loop",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing = [for i in range(0, 2): {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Existing:     true,
+			},
+		},
+		{
+			name: "existing_arbitrary_spacing",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01'   existing   =   {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Existing:     true,
+			},
+		},
+		{
+			name: "existing_no_space_before_equals",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing= {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				Existing:     true,
+			},
+		},
+		{
+			name: "symbolic_name_existing_is_not_existing_resource",
+			args: args{
+				line: "resource existing 'Microsoft.Storage/storageAccounts@2023-01-01' = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "existing",
+				Type:         "Microsoft.Storage/storageAccounts",
+			},
+		},
+		{
 			name: "invalid_resource",
 			args: args{
 				line:        "invalid line",
@@ -857,6 +1003,7 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 		expectedConsumed        bool
 		expectedRetryOn         string
 		expectedOnlyIfNotExists bool
+		expectedNullIfNotFound  bool
 	}{
 		{
 			name:                    "retry_on_only",
@@ -880,6 +1027,18 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 			expectedOnlyIfNotExists: true,
 		},
 		{
+			name:                   "null_if_not_found_only",
+			lines:                  []string{"@nullIfNotFound()"},
+			expectedConsumed:       true,
+			expectedNullIfNotFound: true,
+		},
+		{
+			name:                   "null_if_not_found_sys_prefix_and_spacing",
+			lines:                  []string{"@sys.nullIfNotFound( )"},
+			expectedConsumed:       true,
+			expectedNullIfNotFound: true,
+		},
+		{
 			name:                    "not_a_decorator",
 			lines:                   []string{"@minLength(3)"},
 			expectedConsumed:        false,
@@ -901,6 +1060,9 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 			if pending.retryOn != tt.expectedRetryOn {
 				t.Errorf("retryOn = %q, want %q", pending.retryOn, tt.expectedRetryOn)
 			}
+			if pending.nullIfNotFound != tt.expectedNullIfNotFound {
+				t.Errorf("nullIfNotFound = %v, want %v", pending.nullIfNotFound, tt.expectedNullIfNotFound)
+			}
 			if pending.onlyIfNotExists != tt.expectedOnlyIfNotExists {
 				t.Errorf("onlyIfNotExists = %v, want %v", pending.onlyIfNotExists, tt.expectedOnlyIfNotExists)
 			}
@@ -911,7 +1073,7 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 func Test_parseDeclarationLine_decoratorAttribution(t *testing.T) {
 	// Decorators pending before a module or variable declaration must not leak into it,
 	// and must only be applied to resource declarations.
-	pending := pendingDeclaration{description: "desc", retryOn: "['ServerError'], 3", onlyIfNotExists: true}
+	pending := pendingDeclaration{description: "desc", retryOn: "['ServerError'], 3", onlyIfNotExists: true, nullIfNotFound: true}
 
 	var modules []types.Module
 	var resources []types.Resource
@@ -930,7 +1092,7 @@ func Test_parseDeclarationLine_decoratorAttribution(t *testing.T) {
 	if len(modules) != 1 || len(resources) != 1 || len(variables) != 1 {
 		t.Fatalf("declarations: got %d modules, %d resources, %d variables; want 1 of each", len(modules), len(resources), len(variables))
 	}
-	if resources[0].RetryOn != "['ServerError'], 3" || !resources[0].OnlyIfNotExists {
+	if resources[0].RetryOn != "['ServerError'], 3" || !resources[0].OnlyIfNotExists || !resources[0].NullIfNotFound {
 		t.Errorf("resource decorators not applied: %+v", resources[0])
 	}
 	if modules[0].Description != "desc" || variables[0].Description != "desc" {
@@ -1035,6 +1197,12 @@ func compareResources(t *testing.T, got, want []types.Resource) {
 		}
 		if got[i].OnlyIfNotExists != want[i].OnlyIfNotExists {
 			t.Errorf("Resource[%d].OnlyIfNotExists = %v, want %v", i, got[i].OnlyIfNotExists, want[i].OnlyIfNotExists)
+		}
+		if got[i].Existing != want[i].Existing {
+			t.Errorf("Resource[%d].Existing = %v, want %v", i, got[i].Existing, want[i].Existing)
+		}
+		if got[i].NullIfNotFound != want[i].NullIfNotFound {
+			t.Errorf("Resource[%d].NullIfNotFound = %v, want %v", i, got[i].NullIfNotFound, want[i].NullIfNotFound)
 		}
 		if got[i].Description != want[i].Description {
 			t.Errorf("Resource[%d].Description = %v, want %v", i, got[i].Description, want[i].Description)

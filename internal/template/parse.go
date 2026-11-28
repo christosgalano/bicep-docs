@@ -29,6 +29,8 @@ var (
 	conditionStartRegex            = regexp.MustCompile(`[=:]\s*if\s*\(`)
 	retryOnStartRegex              = regexp.MustCompile(`^@(sys\.)?retryOn\(`)
 	onlyIfNotExistsRegex           = regexp.MustCompile(`^@(sys\.)?onlyIfNotExists\(\s*\)`)
+	nullIfNotFoundRegex            = regexp.MustCompile(`^@(sys\.)?nullIfNotFound\(\s*\)`)
+	existingRegex                  = regexp.MustCompile(`^resource\s+\S+\s+'\S+'\s+existing\s*=`)
 )
 
 // ParseTemplates parses the Bicep and ARM templates and returns a populated types.Template struct.
@@ -139,7 +141,7 @@ func parseBicepTemplate(bicepFile string) ([]types.Module, []types.Resource, []t
 			continue
 		}
 
-		// Parse resource decorators (@retryOn, @onlyIfNotExists)
+		// Parse resource decorators (@retryOn, @onlyIfNotExists, @nullIfNotFound)
 		if pending.applyDecorator(line) {
 			continue
 		}
@@ -219,6 +221,7 @@ type pendingDeclaration struct {
 	description     string
 	retryOn         string
 	onlyIfNotExists bool
+	nullIfNotFound  bool
 }
 
 // applyDecorator updates the pending state if the line is a supported resource decorator.
@@ -230,6 +233,10 @@ func (p *pendingDeclaration) applyDecorator(line string) bool {
 	}
 	if onlyIfNotExistsRegex.MatchString(line) {
 		p.onlyIfNotExists = true
+		return true
+	}
+	if nullIfNotFoundRegex.MatchString(line) {
+		p.nullIfNotFound = true
 		return true
 	}
 	return false
@@ -248,6 +255,7 @@ func parseDeclarationLine(line string, pending pendingDeclaration, modules *[]ty
 		resource.Description = pending.description
 		resource.RetryOn = pending.retryOn
 		resource.OnlyIfNotExists = pending.onlyIfNotExists
+		resource.NullIfNotFound = pending.nullIfNotFound
 		*resources = append(*resources, *resource)
 		return true
 	}
@@ -285,6 +293,7 @@ func parseResource(line string) *types.Resource {
 			SymbolicName: matches[1],
 			Type:         resourceType,
 			Condition:    parseCondition(line),
+			Existing:     existingRegex.MatchString(line),
 		}
 	}
 	return nil

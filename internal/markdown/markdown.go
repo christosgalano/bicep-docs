@@ -156,65 +156,100 @@ func generateModulesSection(template *types.Template) (string, error) {
 	return NewMarkdownTable("Modules", H2, headers, rows).String(), nil
 }
 
+// resourceColumns holds which optional columns of the resources table are shown.
+type resourceColumns struct {
+	condition       bool
+	retryOn         bool
+	onlyIfNotExists bool
+	existing        bool
+	nullIfNotFound  bool
+}
+
+// newResourceColumns reports which optional columns are used by at least one of the resources.
+func newResourceColumns(resources []types.Resource) resourceColumns {
+	var cols resourceColumns
+	for i := range resources {
+		cols.condition = cols.condition || resources[i].Condition != ""
+		cols.retryOn = cols.retryOn || resources[i].RetryOn != ""
+		cols.onlyIfNotExists = cols.onlyIfNotExists || resources[i].OnlyIfNotExists
+		cols.existing = cols.existing || resources[i].Existing
+		cols.nullIfNotFound = cols.nullIfNotFound || resources[i].NullIfNotFound
+	}
+	return cols
+}
+
+// headers returns the headers of the resources table for the shown columns.
+func (c resourceColumns) headers() []string {
+	headers := []string{"Symbolic Name", "Type"}
+	optional := []struct {
+		show   bool
+		header string
+	}{
+		{c.condition, conditionHeader},
+		{c.retryOn, "Retry On"},
+		{c.onlyIfNotExists, "Only If Not Exists"},
+		{c.existing, "Existing"},
+		{c.nullIfNotFound, "Null If Not Found"},
+	}
+	for _, column := range optional {
+		if column.show {
+			headers = append(headers, column.header)
+		}
+	}
+	return append(headers, "Description")
+}
+
 // generateResourcesSection converts a template's resources into a markdown table.
 // If the template has no resources, it returns an empty string.
 // The table headers are "Symbolic Name", "Type", and "Description".
-// "Condition", "Retry On", and "Only If Not Exists" columns are added after "Type"
-// if at least one resource uses the corresponding construct.
+// "Condition", "Retry On", "Only If Not Exists", "Existing", and "Null If Not Found" columns
+// are added after "Type" if at least one resource uses the corresponding construct.
 // If an error occurs, it is returned along with an empty string.
 func generateResourcesSection(template *types.Template) (string, error) {
 	if len(template.Resources) == 0 {
 		return "", nil
 	}
 
-	showCondition, showRetryOn, showOnlyIfNotExists := false, false, false
-	for _, resource := range template.Resources {
-		showCondition = showCondition || resource.Condition != ""
-		showRetryOn = showRetryOn || resource.RetryOn != ""
-		showOnlyIfNotExists = showOnlyIfNotExists || resource.OnlyIfNotExists
-	}
-
-	headers := []string{"Symbolic Name", "Type"}
-	if showCondition {
-		headers = append(headers, conditionHeader)
-	}
-	if showRetryOn {
-		headers = append(headers, "Retry On")
-	}
-	if showOnlyIfNotExists {
-		headers = append(headers, "Only If Not Exists")
-	}
-	headers = append(headers, "Description")
-
+	cols := newResourceColumns(template.Resources)
 	rows := make([][]string, len(template.Resources))
 	for i := range template.Resources {
-		rows[i] = resourceRow(&template.Resources[i], showCondition, showRetryOn, showOnlyIfNotExists)
+		rows[i] = resourceRow(&template.Resources[i], cols)
 	}
-	return NewMarkdownTable("Resources", H2, headers, rows).String(), nil
+	return NewMarkdownTable("Resources", H2, cols.headers(), rows).String(), nil
 }
 
 // resourceRow builds the markdown table row of a single resource.
-// The condition and decorator columns are included only when the corresponding show flag is set.
-func resourceRow(resource *types.Resource, showCondition, showRetryOn, showOnlyIfNotExists bool) []string {
+// The condition, decorator, and existing columns are included only when the corresponding flag is set in cols.
+func resourceRow(resource *types.Resource, cols resourceColumns) []string {
 	typeLink := fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
 	description := strings.ReplaceAll(resource.Description, "\r\n", "\n")
 	description = strings.ReplaceAll(description, "\n", "<br>")
 
 	row := []string{resource.SymbolicName, typeLink}
-	if showCondition {
+	if cols.condition {
 		row = append(row, formatBicepExpression(resource.Condition))
 	}
-	if showRetryOn {
+	if cols.retryOn {
 		row = append(row, formatBicepExpression(resource.RetryOn))
 	}
-	if showOnlyIfNotExists {
-		onlyIfNotExistsVal := ""
-		if resource.OnlyIfNotExists {
-			onlyIfNotExistsVal = flagYes
-		}
-		row = append(row, onlyIfNotExistsVal)
+	if cols.onlyIfNotExists {
+		row = append(row, yesOrEmpty(resource.OnlyIfNotExists))
+	}
+	if cols.existing {
+		row = append(row, yesOrEmpty(resource.Existing))
+	}
+	if cols.nullIfNotFound {
+		row = append(row, yesOrEmpty(resource.NullIfNotFound))
 	}
 	return append(row, description)
+}
+
+// yesOrEmpty renders a boolean flag as "Yes" when set and as an empty cell otherwise.
+func yesOrEmpty(flag bool) string {
+	if flag {
+		return flagYes
+	}
+	return ""
 }
 
 // formatBicepExpression formats a Bicep expression for display inside a markdown table cell.

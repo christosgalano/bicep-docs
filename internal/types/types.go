@@ -53,13 +53,15 @@ type Module struct {
 
 // Resource is a struct that contains the information about a resource.
 // A resource has a symbolic name, a type, an optional condition,
-// optional decorators (@retryOn, @onlyIfNotExists), and an optional description.
+// optional decorators (@retryOn, @onlyIfNotExists, @nullIfNotFound), and an optional description.
 //
 // The symbolic name is the name of the resource that is used to reference the resource.
 // The type is the type of the resource (e.g. "Microsoft.Network/virtualNetworks").
 // The condition is the Bicep expression of a conditional deployment (resource ... = if (condition) {...}).
 // RetryOn holds the arguments of the @retryOn decorator (e.g. "['ServerError'], 3").
 // OnlyIfNotExists indicates whether the resource is annotated with @onlyIfNotExists().
+// Existing indicates whether the resource is a reference to an existing resource (declared with the existing keyword).
+// NullIfNotFound indicates whether the resource is annotated with @nullIfNotFound().
 // The description is an optional description of the resource.
 type Resource struct {
 	SymbolicName    string
@@ -67,6 +69,8 @@ type Resource struct {
 	Condition       string
 	RetryOn         string
 	OnlyIfNotExists bool
+	Existing        bool
+	NullIfNotFound  bool
 	Description     string
 }
 
