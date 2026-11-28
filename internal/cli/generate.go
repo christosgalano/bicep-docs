@@ -30,6 +30,7 @@ var ErrOutOfDate = errors.New("file(s) out of date; run bicep-docs to update")
 // If the input is a Bicep file, it generates documentation for that file only.
 //
 // The output is used only when the input is a Bicep file; in other cases it is always set to 'README.md'.
+// For a directory input, titles of templates without a name are relative to opts.TitleBase, which defaults to the input directory.
 //
 // The opts carry the remaining settings: the sections to include, verbosity,
 // decorator columns, the output mode (replace/inject/auto) and whether to omit the title.
@@ -51,6 +52,13 @@ func GenerateDocs(input, output string, opts *types.Options) error {
 	}
 
 	if f.IsDir() {
+		if opts.TitleBase == "" {
+			// Without a config file, titles are relative to the input directory, so that they do not
+			// depend on the working directory or on how the directory was spelled ('.' vs 'bicep').
+			dirOpts := *opts
+			dirOpts.TitleBase = input
+			opts = &dirOpts
+		}
 		return generateDocsFromDirectory(input, opts, os.Stderr)
 	}
 	if opts.PatternExplicit {
