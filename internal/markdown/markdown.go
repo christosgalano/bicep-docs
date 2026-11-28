@@ -25,8 +25,13 @@ const (
 	conditionHeader = "Condition"  // Header of the conditional-deployment column in the modules/resources tables.
 	batchSizeHeader = "Batch Size" // Header of the @batchSize column in the modules/resources tables.
 
+	apiVersionHeader     = "API Version"       // Header of the API version column in the resources table.
+	existingHeader       = "Existing"          // Header of the existing-resource column in the resources table.
+	nullIfNotFoundHeader = "Null If Not Found" // Header of the null-if-not-found column in the resources table.
+
 	graphNamespace   = "Microsoft.Graph" // Resource type namespace of the Microsoft Graph extension.
 	graphBetaVersion = "beta"            // Beta API version of Microsoft Graph, which is also the name of its reference view.
+	graphV1Version   = "v1.0"            // Stable API version of Microsoft Graph.
 
 	usageParamsIndent = 2 // Nesting level of the parameters inside the module block of the usage example.
 
@@ -35,7 +40,7 @@ const (
 )
 
 // graphViews maps a Microsoft Graph API version to the view of the Microsoft Graph Bicep reference.
-var graphViews = map[string]string{"v1.0": "1.0", graphBetaVersion: graphBetaVersion}
+var graphViews = map[string]string{graphV1Version: "1.0", graphBetaVersion: graphBetaVersion}
 
 // String returns the string representation of the HeaderType.
 func (h HeaderType) String() string {
@@ -149,7 +154,7 @@ func newModuleColumns(modules []types.Module) moduleColumns {
 
 // headers returns the headers of the modules table for the shown columns.
 func (c moduleColumns) headers() []string {
-	headers := []string{"Symbolic Name", "Source"}
+	headers := []string{"Symbolic Name", sourceHeader}
 	if c.condition {
 		headers = append(headers, conditionHeader)
 	}
@@ -226,12 +231,12 @@ func (c resourceColumns) headers() []string {
 		show   bool
 		header string
 	}{
-		{c.apiVersion, "API Version"},
+		{c.apiVersion, apiVersionHeader},
 		{c.condition, conditionHeader},
 		{c.retryOn, "Retry On"},
 		{c.onlyIfNotExists, "Only If Not Exists"},
-		{c.existing, "Existing"},
-		{c.nullIfNotFound, "Null If Not Found"},
+		{c.existing, existingHeader},
+		{c.nullIfNotFound, nullIfNotFoundHeader},
 		{c.batchSize, batchSizeHeader},
 	}
 	for _, column := range optional {
@@ -421,7 +426,7 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 			defaultValue = strings.ReplaceAll(defaultValue, "\r\n", "\n")
 			defaultValue = strings.ReplaceAll(defaultValue, "\n", "<br>")
 		case parameter.Nullable:
-			defaultValue = "null"
+			defaultValue = nullLiteral
 		default:
 			defaultValue = ""
 		}

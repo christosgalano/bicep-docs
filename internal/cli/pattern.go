@@ -75,7 +75,7 @@ func findMatches(dirPath, pattern string) ([]string, error) {
 func outputFileName(bicepFile string) string {
 	base := filepath.Base(bicepFile)
 	if base == defaultPattern {
-		return "README.md"
+		return defaultOutput
 	}
 	return strings.TrimSuffix(base, bicepExtension) + ".md"
 }

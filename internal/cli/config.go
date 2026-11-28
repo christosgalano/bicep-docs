@@ -28,7 +28,13 @@ var (
 )
 
 // configFileNames are the config files auto-discovered in the working directory, in order of precedence.
-var configFileNames = []string{".bicep-docs.yaml", ".bicep-docs.yml"}
+var configFileNames = []string{configFileYAML, configFileYML}
+
+// Names of the config files that are auto-discovered.
+const (
+	configFileYAML = ".bicep-docs.yaml"
+	configFileYML  = ".bicep-docs.yml"
+)
 
 // fileConfig mirrors the keys of a config file. A nil field means the key is absent.
 // The CLI-only --check flag is deliberately not a key, so it is rejected as unknown.

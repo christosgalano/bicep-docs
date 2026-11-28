@@ -8,6 +8,7 @@ package types
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -65,7 +66,7 @@ func (r *ResourceDerivedType) BicepType() string {
 	tokens := strings.Split(pointer, "/")
 	for i := 0; i < len(tokens); i++ {
 		switch tokens[i] {
-		case "properties":
+		case propertiesKeyword:
 			if i+1 >= len(tokens) {
 				return ""
 			}
@@ -361,32 +362,30 @@ const (
 	OutputsSection              Section = "outputs"
 )
 
+// propertiesKeyword is the JSON pointer token that selects a property of an object schema.
+const propertiesKeyword = "properties"
+
+// allSections lists every valid Section.
+var allSections = []Section{
+	DescriptionSection,
+	UsageSection,
+	ModulesSection,
+	ResourcesSection,
+	ExtensionsSection,
+	ParametersSection,
+	UserDefinedDataTypesSection,
+	UserDefinedFunctionsSection,
+	VariablesSection,
+	OutputsSection,
+}
+
 // ParseSectionFromString converts a string to its corresponding Section enum value.
 func ParseSectionFromString(str string) (Section, error) {
-	switch strings.ToLower(str) {
-	case "description":
-		return DescriptionSection, nil
-	case "usage":
-		return UsageSection, nil
-	case "modules":
-		return ModulesSection, nil
-	case "resources":
-		return ResourcesSection, nil
-	case "extensions":
-		return ExtensionsSection, nil
-	case "parameters":
-		return ParametersSection, nil
-	case "uddts":
-		return UserDefinedDataTypesSection, nil
-	case "udfs":
-		return UserDefinedFunctionsSection, nil
-	case "variables":
-		return VariablesSection, nil
-	case "outputs":
-		return OutputsSection, nil
-	default:
+	section := Section(strings.ToLower(str))
+	if !slices.Contains(allSections, section) {
 		return "", fmt.Errorf("%w: %q", ErrInvalidSection, str)
 	}
+	return section, nil
 }
 
 // String returns the string representation of a Section.

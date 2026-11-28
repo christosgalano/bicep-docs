@@ -9,8 +9,12 @@ import (
 )
 
 const (
-	literalIndent = "  "   // Indentation added per nesting level of a Bicep literal.
-	nullLiteral   = "null" // Bicep representation of a JSON null.
+	literalIndent = "  "    // Indentation added per nesting level of a Bicep literal.
+	nullLiteral   = "null"  // Bicep representation of a JSON null.
+	trueLiteral   = "true"  // Bicep representation of the boolean true.
+	falseLiteral  = "false" // Bicep representation of the boolean false.
+	emptyArray    = "[]"    // Bicep representation of an empty array.
+	emptyObject   = "{}"    // Bicep representation of an empty object.
 )
 
 var (
@@ -44,7 +48,7 @@ var (
 	)
 
 	// Bicep object keys that are literals, and therefore cannot be written as bare identifiers.
-	bicepLiteralKeys = map[string]struct{}{"true": {}, "false": {}, nullLiteral: {}}
+	bicepLiteralKeys = map[string]struct{}{trueLiteral: {}, falseLiteral: {}, nullLiteral: {}}
 )
 
 // toBicepLiteral renders a decoded JSON value in Bicep syntax.
@@ -187,7 +191,7 @@ func bicepString(s string) string {
 // bicepArray renders an array with one item per line.
 func bicepArray(items []any, indent int) string {
 	if len(items) == 0 {
-		return "[]"
+		return emptyArray
 	}
 	var sb strings.Builder
 	sb.WriteString("[\n")
@@ -204,7 +208,7 @@ func bicepArray(items []any, indent int) string {
 // bicepObject renders an object with one key per line, sorted by key for deterministic output.
 func bicepObject(object map[string]any, indent int) string {
 	if len(object) == 0 {
-		return "{}"
+		return emptyObject
 	}
 	keys := make([]string, 0, len(object))
 	for key := range object {
