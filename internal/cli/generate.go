@@ -16,6 +16,10 @@ import (
 	"github.com/christosgalano/bicep-docs/internal/types"
 )
 
+// ErrNoMatches is returned in check mode when directory input contains no file matching the pattern,
+// so that a wrong directory or pattern cannot make a CI check pass vacuously.
+var ErrNoMatches = errors.New("no matching files found")
+
 // ErrOutOfDate is returned in check mode when at least one output file is missing or differs from the generated content.
 var ErrOutOfDate = errors.New("file(s) out of date; run bicep-docs to update")
 
@@ -62,6 +66,7 @@ func GenerateDocs(input, output string, opts *types.Options) error {
 // Hidden subdirectories are skipped.
 //
 // In check mode the out-of-date files are listed on stderr, also when another file fails to build.
+// If nothing matches, a warning is written to stderr (normal mode) or an error wrapping ErrNoMatches is returned (check mode).
 //
 //nolint:mnd // Sensible default.
 func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Writer) error {
@@ -76,6 +81,13 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 	matches, err := findMatches(dirPath, pattern)
 	if err != nil {
 		return err
+	}
+	if len(matches) == 0 {
+		if opts.Check {
+			return fmt.Errorf("%w: no files matching %q found under %s", ErrNoMatches, pattern, dirPath)
+		}
+		fmt.Fprintf(stderr, "warning: no files matching %q found under %s\n", pattern, dirPath)
+		return nil
 	}
 	targets, err := planTargets(matches)
 	if err != nil {
