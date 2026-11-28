@@ -1342,17 +1342,20 @@ func Test_parseDeclarationLine_decoratorAttribution(t *testing.T) {
 		t.Fatal("expected variable declaration to match")
 	}
 
-	if len(modules) != 1 || len(resources) != 1 || len(variables) != 1 {
-		t.Fatalf("declarations: got %d modules, %d resources, %d variables; want 1 of each", len(modules), len(resources), len(variables))
+	wantModules := []types.Module{{SymbolicName: "test", Source: "./main.bicep", BatchSize: "3", Description: "desc"}}
+	wantResources := []types.Resource{{
+		SymbolicName: "test", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01",
+		RetryOn: "['ServerError'], 3", OnlyIfNotExists: true, NullIfNotFound: true, BatchSize: "3", Description: "desc",
+	}}
+	wantVariables := []types.Variable{{Name: "test", Description: "desc"}}
+	if !reflect.DeepEqual(modules, wantModules) {
+		t.Errorf("modules = %+v, want %+v", modules, wantModules)
 	}
-	if resources[0].RetryOn != "['ServerError'], 3" || !resources[0].OnlyIfNotExists || !resources[0].NullIfNotFound || resources[0].BatchSize != "3" {
-		t.Errorf("resource decorators not applied: %+v", resources[0])
+	if !reflect.DeepEqual(resources, wantResources) {
+		t.Errorf("resources = %+v, want %+v", resources, wantResources)
 	}
-	if modules[0].BatchSize != "3" {
-		t.Errorf("module batch size = %q, want %q", modules[0].BatchSize, "3")
-	}
-	if modules[0].Description != "desc" || variables[0].Description != "desc" {
-		t.Errorf("description not applied: module %q, variable %q", modules[0].Description, variables[0].Description)
+	if !reflect.DeepEqual(variables, wantVariables) {
+		t.Errorf("variables = %+v, want %+v", variables, wantVariables)
 	}
 }
 
@@ -1442,35 +1445,8 @@ func compareResources(t *testing.T, got, want []types.Resource) {
 		return
 	}
 	for i := range got {
-		if got[i].SymbolicName != want[i].SymbolicName {
-			t.Errorf("Resource[%d].SymbolicName = %v, want %v", i, got[i].SymbolicName, want[i].SymbolicName)
-		}
-		if got[i].Type != want[i].Type {
-			t.Errorf("Resource[%d].Type = %v, want %v", i, got[i].Type, want[i].Type)
-		}
-		if got[i].Condition != want[i].Condition {
-			t.Errorf("Resource[%d].Condition = %v, want %v", i, got[i].Condition, want[i].Condition)
-		}
-		if got[i].RetryOn != want[i].RetryOn {
-			t.Errorf("Resource[%d].RetryOn = %v, want %v", i, got[i].RetryOn, want[i].RetryOn)
-		}
-		if got[i].OnlyIfNotExists != want[i].OnlyIfNotExists {
-			t.Errorf("Resource[%d].OnlyIfNotExists = %v, want %v", i, got[i].OnlyIfNotExists, want[i].OnlyIfNotExists)
-		}
-		if got[i].Existing != want[i].Existing {
-			t.Errorf("Resource[%d].Existing = %v, want %v", i, got[i].Existing, want[i].Existing)
-		}
-		if got[i].NullIfNotFound != want[i].NullIfNotFound {
-			t.Errorf("Resource[%d].NullIfNotFound = %v, want %v", i, got[i].NullIfNotFound, want[i].NullIfNotFound)
-		}
-		if got[i].APIVersion != want[i].APIVersion {
-			t.Errorf("Resource[%d].APIVersion = %v, want %v", i, got[i].APIVersion, want[i].APIVersion)
-		}
-		if got[i].BatchSize != want[i].BatchSize {
-			t.Errorf("Resource[%d].BatchSize = %v, want %v", i, got[i].BatchSize, want[i].BatchSize)
-		}
-		if got[i].Description != want[i].Description {
-			t.Errorf("Resource[%d].Description = %v, want %v", i, got[i].Description, want[i].Description)
+		if got[i] != want[i] {
+			t.Errorf("Resource[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}
 }
