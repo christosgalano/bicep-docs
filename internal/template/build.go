@@ -59,22 +59,36 @@ func commandExists(cmd string) bool {
 }
 
 // runCommand executes the given command and returns an error if the command fails.
-// It captures the error message from stderr and returns it as an error.
+// The error contains every diagnostic error reported on stderr, or the full stderr if none are labeled as errors.
 func runCommand(cmd *exec.Cmd) error {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
 	if err != nil {
-		// Extract the error message from stderr
-		errorLines := strings.Split(stderr.String(), "\n")
-		for _, line := range errorLines {
-			if strings.Contains(line, "Error") {
-				return errors.New(line)
-			}
+		if msg := extractErrors(stderr.String()); msg != "" {
+			return errors.New(msg)
 		}
 		return fmt.Errorf("failed to run command: %w", err)
 	}
 
 	return nil
+}
+
+// extractErrors returns every line of stderr containing "Error" (excluding warning diagnostics whose message
+// merely mentions "Error"), trimmed and joined by newlines in original order.
+// If no line contains "Error", the full trimmed stderr is returned. Empty stderr yields an empty string.
+func extractErrors(stderr string) string {
+	lines := strings.Split(stderr, "\n")
+	errorLines := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, "Error") && !strings.Contains(line, ": Warning ") {
+			errorLines = append(errorLines, line)
+		}
+	}
+	if len(errorLines) == 0 {
+		return strings.TrimSpace(strings.ReplaceAll(stderr, "\r\n", "\n"))
+	}
+	return strings.Join(errorLines, "\n")
 }
