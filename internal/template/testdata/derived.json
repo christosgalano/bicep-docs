@@ -1,0 +1,160 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "1529359450913583220"
+    },
+    "name": "derived-test",
+    "description": "Template that exercises resource-derived types."
+  },
+  "definitions": {
+    "derivedT": {
+      "type": "object",
+      "properties": {
+        "sku": {
+          "type": "object",
+          "metadata": {
+            "__bicep_resource_derived_type!": {
+              "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/sku"
+            },
+            "description": "The SKU."
+          }
+        },
+        "acls": {
+          "type": "object",
+          "metadata": {
+            "__bicep_resource_derived_type!": {
+              "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties/properties/networkAcls"
+            },
+            "description": "The network ACLs."
+          },
+          "nullable": true
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "metadata": {
+              "__bicep_resource_derived_type!": {
+                "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties/properties/networkAcls/properties/ipRules/items"
+              }
+            }
+          },
+          "metadata": {
+            "description": "The IP rules."
+          }
+        }
+      },
+      "metadata": {
+        "description": "A type with resource-derived properties."
+      }
+    },
+    "kindT": {
+      "type": "string",
+      "metadata": {
+        "__bicep_resource_derived_type!": {
+          "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/kind"
+        },
+        "description": "A resource-derived type alias."
+      }
+    }
+  },
+  "parameters": {
+    "accountProps": {
+      "type": "object",
+      "metadata": {
+        "__bicep_resource_derived_type!": {
+          "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties"
+        },
+        "description": "The storage account properties."
+      }
+    },
+    "networkAcls": {
+      "type": "object",
+      "metadata": {
+        "__bicep_resource_derived_type!": {
+          "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties/properties/networkAcls"
+        },
+        "description": "Optional network ACLs."
+      },
+      "nullable": true
+    },
+    "skuName": {
+      "type": "string",
+      "metadata": {
+        "__bicep_resource_derived_type!": {
+          "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/sku/properties/name"
+        },
+        "description": "The SKU name."
+      }
+    },
+    "tagValue": {
+      "type": "string",
+      "metadata": {
+        "__bicep_resource_derived_type!": {
+          "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/tags/additionalProperties"
+        },
+        "description": "A tag value."
+      }
+    },
+    "ipRules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "metadata": {
+          "__bicep_resource_derived_type!": {
+            "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties/properties/networkAcls/properties/ipRules/items"
+          }
+        }
+      },
+      "metadata": {
+        "description": "IP rules."
+      }
+    },
+    "derived": {
+      "$ref": "#/definitions/derivedT",
+      "metadata": {
+        "description": "A type reference."
+      }
+    }
+  },
+  "resources": {
+    "stg": {
+      "existing": true,
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "stg",
+      "metadata": {
+        "description": "The existing storage account."
+      }
+    }
+  },
+  "outputs": {
+    "properties": {
+      "type": "object",
+      "metadata": {
+        "__bicep_resource_derived_type!": {
+          "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties",
+          "output": true
+        },
+        "description": "The storage account properties."
+      },
+      "value": "[reference('stg')]"
+    },
+    "skuNameOut": {
+      "type": "string",
+      "metadata": {
+        "__bicep_resource_derived_type!": {
+          "source": "Microsoft.Storage/storageAccounts@2023-05-01#properties/sku/properties/name",
+          "output": true
+        },
+        "description": "The SKU name."
+      },
+      "value": "[reference('stg', '2023-05-01', 'full').sku.name]"
+    }
+  }
+}

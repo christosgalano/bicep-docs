@@ -21,9 +21,26 @@ const (
 )
 
 const (
-	flagYes         = "Yes"       // Shared value for all boolean flag columns (Sealed, Exportable).
-	conditionHeader = "Condition" // Header of the conditional-deployment column in the modules/resources tables.
+	flagYes         = "Yes"        // Shared value for all boolean flag columns (Sealed, Exportable).
+	conditionHeader = "Condition"  // Header of the conditional-deployment column in the modules/resources tables.
+	batchSizeHeader = "Batch Size" // Header of the @batchSize column in the modules/resources tables.
+
+	apiVersionHeader     = "API Version"       // Header of the API version column in the resources table.
+	existingHeader       = "Existing"          // Header of the existing-resource column in the resources table.
+	nullIfNotFoundHeader = "Null If Not Found" // Header of the null-if-not-found column in the resources table.
+
+	graphNamespace   = "Microsoft.Graph" // Resource type namespace of the Microsoft Graph extension.
+	graphBetaVersion = "beta"            // Beta API version of Microsoft Graph, which is also the name of its reference view.
+	graphV1Version   = "v1.0"            // Stable API version of Microsoft Graph.
+
+	usageParamsIndent = 2 // Nesting level of the parameters inside the module block of the usage example.
+
+	// Note appended to the usage example when a default value is shown as a quoted ARM expression.
+	usageFallbackNote = "> Note: Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax."
 )
+
+// graphViews maps a Microsoft Graph API version to the view of the Microsoft Graph Bicep reference.
+var graphViews = map[string]string{graphV1Version: "1.0", graphBetaVersion: graphBetaVersion}
 
 // String returns the string representation of the HeaderType.
 func (h HeaderType) String() string {
@@ -119,102 +136,244 @@ func generateTableRow(row []string) string {
 	return builder.String()
 }
 
+// moduleColumns holds which optional columns of the modules table are shown.
+type moduleColumns struct {
+	condition bool
+	batchSize bool
+}
+
+// newModuleColumns reports which optional columns are used by at least one of the modules.
+func newModuleColumns(modules []types.Module) moduleColumns {
+	var cols moduleColumns
+	for i := range modules {
+		cols.condition = cols.condition || modules[i].Condition != ""
+		cols.batchSize = cols.batchSize || modules[i].BatchSize != ""
+	}
+	return cols
+}
+
+// headers returns the headers of the modules table for the shown columns.
+func (c moduleColumns) headers() []string {
+	headers := []string{"Symbolic Name", sourceHeader}
+	if c.condition {
+		headers = append(headers, conditionHeader)
+	}
+	if c.batchSize {
+		headers = append(headers, batchSizeHeader)
+	}
+	return append(headers, "Description")
+}
+
 // generateModulesSection converts a template's modules into a markdown table.
 // If the template has no modules, it returns an empty string.
 // The table headers are "Symbolic Name", "Source", and "Description".
-// A "Condition" column is added after "Source" if at least one module is conditional.
+// "Condition" and "Batch Size" columns are added after "Source" if at least one module uses the corresponding construct.
 // If an error occurs, it is returned along with an empty string.
 func generateModulesSection(template *types.Template) (string, error) {
 	if len(template.Modules) == 0 {
 		return "", nil
 	}
 
-	showCondition := false
-	for _, module := range template.Modules {
-		if module.Condition != "" {
-			showCondition = true
-			break
-		}
-	}
-
-	headers := []string{"Symbolic Name", "Source"}
-	if showCondition {
-		headers = append(headers, conditionHeader)
-	}
-	headers = append(headers, "Description")
-
+	cols := newModuleColumns(template.Modules)
 	rows := make([][]string, len(template.Modules))
-	for i, module := range template.Modules {
-		description := strings.ReplaceAll(module.Description, "\r\n", "\n")
-		description = strings.ReplaceAll(description, "\n", "<br>")
-		row := []string{module.SymbolicName, module.Source}
-		if showCondition {
-			row = append(row, formatBicepExpression(module.Condition))
-		}
-		rows[i] = append(row, description)
+	for i := range template.Modules {
+		rows[i] = moduleRow(&template.Modules[i], cols)
 	}
-	return NewMarkdownTable("Modules", H2, headers, rows).String(), nil
+	return NewMarkdownTable("Modules", H2, cols.headers(), rows).String(), nil
+}
+
+// moduleRow builds the markdown table row of a single module.
+// The condition and batch size columns are included only when the corresponding flag is set in cols.
+func moduleRow(module *types.Module, cols moduleColumns) []string {
+	description := strings.ReplaceAll(module.Description, "\r\n", "\n")
+	description = strings.ReplaceAll(description, "\n", "<br>")
+
+	row := []string{module.SymbolicName, module.Source}
+	if cols.condition {
+		row = append(row, formatBicepExpression(module.Condition))
+	}
+	if cols.batchSize {
+		row = append(row, module.BatchSize)
+	}
+	return append(row, description)
+}
+
+// resourceColumns holds which optional columns of the resources table are shown.
+type resourceColumns struct {
+	apiVersion      bool
+	condition       bool
+	retryOn         bool
+	onlyIfNotExists bool
+	existing        bool
+	nullIfNotFound  bool
+	batchSize       bool
+}
+
+// newResourceColumns reports which optional columns are used by at least one of the resources.
+func newResourceColumns(resources []types.Resource) resourceColumns {
+	var cols resourceColumns
+	for i := range resources {
+		cols.apiVersion = cols.apiVersion || resources[i].APIVersion != ""
+		cols.condition = cols.condition || resources[i].Condition != ""
+		cols.retryOn = cols.retryOn || resources[i].RetryOn != ""
+		cols.onlyIfNotExists = cols.onlyIfNotExists || resources[i].OnlyIfNotExists
+		cols.existing = cols.existing || resources[i].Existing
+		cols.nullIfNotFound = cols.nullIfNotFound || resources[i].NullIfNotFound
+		cols.batchSize = cols.batchSize || resources[i].BatchSize != ""
+	}
+	return cols
+}
+
+// headers returns the headers of the resources table for the shown columns.
+func (c resourceColumns) headers() []string {
+	headers := []string{"Symbolic Name", "Type"}
+	optional := []struct {
+		show   bool
+		header string
+	}{
+		{c.apiVersion, apiVersionHeader},
+		{c.condition, conditionHeader},
+		{c.retryOn, "Retry On"},
+		{c.onlyIfNotExists, "Only If Not Exists"},
+		{c.existing, existingHeader},
+		{c.nullIfNotFound, nullIfNotFoundHeader},
+		{c.batchSize, batchSizeHeader},
+	}
+	for _, column := range optional {
+		if column.show {
+			headers = append(headers, column.header)
+		}
+	}
+	return append(headers, "Description")
 }
 
 // generateResourcesSection converts a template's resources into a markdown table.
 // If the template has no resources, it returns an empty string.
 // The table headers are "Symbolic Name", "Type", and "Description".
-// "Condition", "Retry On", and "Only If Not Exists" columns are added after "Type"
-// if at least one resource uses the corresponding construct.
+// "API Version", "Condition", "Retry On", "Only If Not Exists", "Existing", "Null If Not Found", and "Batch Size"
+// columns are added after "Type" if at least one resource uses the corresponding construct.
 // If an error occurs, it is returned along with an empty string.
 func generateResourcesSection(template *types.Template) (string, error) {
 	if len(template.Resources) == 0 {
 		return "", nil
 	}
 
-	showCondition, showRetryOn, showOnlyIfNotExists := false, false, false
-	for _, resource := range template.Resources {
-		showCondition = showCondition || resource.Condition != ""
-		showRetryOn = showRetryOn || resource.RetryOn != ""
-		showOnlyIfNotExists = showOnlyIfNotExists || resource.OnlyIfNotExists
-	}
-
-	headers := []string{"Symbolic Name", "Type"}
-	if showCondition {
-		headers = append(headers, conditionHeader)
-	}
-	if showRetryOn {
-		headers = append(headers, "Retry On")
-	}
-	if showOnlyIfNotExists {
-		headers = append(headers, "Only If Not Exists")
-	}
-	headers = append(headers, "Description")
-
+	cols := newResourceColumns(template.Resources)
 	rows := make([][]string, len(template.Resources))
 	for i := range template.Resources {
-		rows[i] = resourceRow(&template.Resources[i], showCondition, showRetryOn, showOnlyIfNotExists)
+		rows[i] = resourceRow(&template.Resources[i], cols)
 	}
-	return NewMarkdownTable("Resources", H2, headers, rows).String(), nil
+	return NewMarkdownTable("Resources", H2, cols.headers(), rows).String(), nil
 }
 
 // resourceRow builds the markdown table row of a single resource.
-// The condition and decorator columns are included only when the corresponding show flag is set.
-func resourceRow(resource *types.Resource, showCondition, showRetryOn, showOnlyIfNotExists bool) []string {
-	typeLink := fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
+// The API version, condition, decorator, existing, and batch size columns are included only when the corresponding flag is set in cols.
+func resourceRow(resource *types.Resource, cols resourceColumns) []string {
+	typeLink := resourceTypeLink(resource)
 	description := strings.ReplaceAll(resource.Description, "\r\n", "\n")
 	description = strings.ReplaceAll(description, "\n", "<br>")
 
 	row := []string{resource.SymbolicName, typeLink}
-	if showCondition {
+	if cols.apiVersion {
+		row = append(row, resource.APIVersion)
+	}
+	if cols.condition {
 		row = append(row, formatBicepExpression(resource.Condition))
 	}
-	if showRetryOn {
+	if cols.retryOn {
 		row = append(row, formatBicepExpression(resource.RetryOn))
 	}
-	if showOnlyIfNotExists {
-		onlyIfNotExistsVal := ""
-		if resource.OnlyIfNotExists {
-			onlyIfNotExistsVal = flagYes
-		}
-		row = append(row, onlyIfNotExistsVal)
+	if cols.onlyIfNotExists {
+		row = append(row, yesOrEmpty(resource.OnlyIfNotExists))
+	}
+	if cols.existing {
+		row = append(row, yesOrEmpty(resource.Existing))
+	}
+	if cols.nullIfNotFound {
+		row = append(row, yesOrEmpty(resource.NullIfNotFound))
+	}
+	if cols.batchSize {
+		row = append(row, resource.BatchSize)
 	}
 	return append(row, description)
+}
+
+// resourceTypeLink renders the type of a resource as a link to its reference documentation.
+// ARM resource types link to the Azure resource reference, Microsoft Graph types to the Microsoft Graph Bicep reference
+// (the view depends on the API version, "v1.0" or "beta").
+// Types of other extensions, which have no documentation URL pattern, are rendered as plain text.
+func resourceTypeLink(resource *types.Resource) string {
+	namespace, _, _ := strings.Cut(resource.Type, "/")
+	if !strings.Contains(namespace, ".") {
+		return resource.Type
+	}
+	if !strings.EqualFold(namespace, graphNamespace) {
+		return fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
+	}
+
+	view, ok := graphViews[resource.APIVersion]
+	if !ok {
+		return resource.Type
+	}
+	name := resource.Type[strings.LastIndex(resource.Type, "/")+1:]
+	return fmt.Sprintf("[%s](https://learn.microsoft.com/graph/templates/bicep/reference/%s?view=graph-bicep-%s)", resource.Type, strings.ToLower(name), view)
+}
+
+// generateExtensionsSection converts a template's extensions into a markdown table.
+// If the template has no extensions, it returns an empty string.
+// The table headers are "Alias", "Provider", and "Version".
+func generateExtensionsSection(template *types.Template) (string, error) {
+	if len(template.Extensions) == 0 {
+		return "", nil
+	}
+
+	rows := make([][]string, len(template.Extensions))
+	for i, extension := range template.Extensions {
+		rows[i] = []string{extension.Alias, extension.Provider, extension.Version}
+	}
+	return NewMarkdownTable("Extensions", H2, []string{"Alias", "Provider", "Version"}, rows).String(), nil
+}
+
+// yesOrEmpty renders a boolean flag as "Yes" when set and as an empty cell otherwise.
+func yesOrEmpty(flag bool) string {
+	if flag {
+		return flagYes
+	}
+	return ""
+}
+
+// sourceHeader is the header of the column that shows the template a user-defined type or function was imported from.
+const sourceHeader = "Source"
+
+// Positions of the "Source" column: after "Description" in the UDDT table (Name, Type, Description) and the UDF table (Name, Description).
+const (
+	sourceColumnIndexUDDT = 3
+	sourceColumnIndexUDF  = 2
+)
+
+// hasImportedItems reports whether at least one of the given metadata items marks an imported type or function.
+func hasImportedItems(metadata []*types.Metadata) bool {
+	for _, m := range metadata {
+		if m.ImportedSource() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// formatImportedSource renders the template an item was imported from as inline code.
+// It returns an empty string for items that are not imported.
+func formatImportedSource(metadata *types.Metadata) string {
+	source := metadata.ImportedSource()
+	if source == "" {
+		return ""
+	}
+	return "`" + source + "`"
+}
+
+// insertAt returns a copy of items with value inserted at the given index.
+func insertAt(items []string, index int, value string) []string {
+	return append(items[:index:index], append([]string{value}, items[index:]...)...)
 }
 
 // formatBicepExpression formats a Bicep expression for display inside a markdown table cell.
@@ -267,13 +426,13 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 			defaultValue = strings.ReplaceAll(defaultValue, "\r\n", "\n")
 			defaultValue = strings.ReplaceAll(defaultValue, "\n", "<br>")
 		case parameter.Nullable:
-			defaultValue = "null"
+			defaultValue = nullLiteral
 		default:
 			defaultValue = ""
 		}
 
 		parameterStatus := parameter.GetStatus()
-		parameterType := extractType(parameter.Type, parameter.Items)
+		parameterType := extractType(parameter.Type, parameter.Items, template.DefinitionNames)
 		description := extractDescription(parameter.Metadata)
 
 		row := []string{
@@ -346,7 +505,7 @@ func generateOutputsSection(template *types.Template, showAllDecorators bool) (s
 	for i, output := range template.Outputs {
 		row := []string{
 			output.Name,
-			extractType(output.Type, output.Items),
+			extractType(output.Type, output.Items, template.DefinitionNames),
 			extractDescription(output.Metadata),
 		}
 
@@ -400,6 +559,16 @@ func generateUserDefinedDataTypesSection(template *types.Template, showAllDecora
 		headers = []string{"Name", "Type", "Description", "Properties"}
 	}
 
+	// A "Source" column is added after "Description" if at least one data type is imported.
+	dataTypeMetadata := make([]*types.Metadata, len(template.UserDefinedDataTypes))
+	for i := range template.UserDefinedDataTypes {
+		dataTypeMetadata[i] = template.UserDefinedDataTypes[i].Metadata
+	}
+	showSource := hasImportedItems(dataTypeMetadata)
+	if showSource {
+		headers = insertAt(headers, sourceColumnIndexUDDT, sourceHeader)
+	}
+
 	rows := make([][]string, len(template.UserDefinedDataTypes))
 
 	for i, dataType := range template.UserDefinedDataTypes {
@@ -442,11 +611,17 @@ func generateUserDefinedDataTypesSection(template *types.Template, showAllDecora
 				maxValue = fmt.Sprintf("%d", *dataType.MaxValue)
 			}
 
-			row = []string{dataType.Name, extractType(dataType.Type, dataType.Items), description, sealedVal, exportableVal, propertiesColumn, minLength, maxLength, minValue, maxValue}
+			row = []string{
+				dataType.Name, extractType(dataType.Type, dataType.Items, template.DefinitionNames),
+				description, sealedVal, exportableVal, propertiesColumn, minLength, maxLength, minValue, maxValue,
+			}
 		} else {
-			row = []string{dataType.Name, extractType(dataType.Type, dataType.Items), description, propertiesColumn}
+			row = []string{dataType.Name, extractType(dataType.Type, dataType.Items, template.DefinitionNames), description, propertiesColumn}
 		}
 
+		if showSource {
+			row = insertAt(row, sourceColumnIndexUDDT, formatImportedSource(dataType.Metadata))
+		}
 		rows[i] = row
 	}
 
@@ -469,7 +644,7 @@ func generateUserDefinedDataTypesSection(template *types.Template, showAllDecora
 			// Base row
 			row := []string{
 				property.Name,
-				extractType(property.Type, property.Items),
+				extractType(property.Type, property.Items, template.DefinitionNames),
 				extractDescription(property.Metadata),
 			}
 
@@ -534,6 +709,16 @@ func generateUserDefinedFunctionsSection(template *types.Template, showAllDecora
 		headers = []string{"Name", "Description", "Exportable", "Output Type"}
 	}
 
+	// A "Source" column is added after "Description" if at least one function is imported.
+	functionMetadata := make([]*types.Metadata, len(template.UserDefinedFunctions))
+	for i := range template.UserDefinedFunctions {
+		functionMetadata[i] = template.UserDefinedFunctions[i].Metadata
+	}
+	showSource := hasImportedItems(functionMetadata)
+	if showSource {
+		headers = insertAt(headers, sourceColumnIndexUDF, sourceHeader)
+	}
+
 	rows := make([][]string, len(template.UserDefinedFunctions))
 
 	for i, function := range template.UserDefinedFunctions {
@@ -541,6 +726,9 @@ func generateUserDefinedFunctionsSection(template *types.Template, showAllDecora
 		row := []string{
 			function.Name,
 			extractDescription(function.Metadata),
+		}
+		if showSource {
+			row = append(row, formatImportedSource(function.Metadata))
 		}
 
 		// Add Exportable column if flag is enabled
@@ -553,7 +741,7 @@ func generateUserDefinedFunctionsSection(template *types.Template, showAllDecora
 		}
 
 		// Add Output Type
-		row = append(row, extractType(function.Output.Type, function.Output.Items))
+		row = append(row, extractType(function.Output.Type, function.Output.Items, template.DefinitionNames))
 		rows[i] = row
 	}
 
@@ -592,9 +780,8 @@ func generateVariablesSection(template *types.Template, showAllDecorators bool) 
 // generateUsageSection generates the usage section for the Bicep module.
 // It takes a pointer to a types.Template object as input and returns a string containing the generated usage section.
 // The usage section includes a basic example of how to use the Bicep module, including both required and optional parameters.
-// The default values for the optional parameters are also included in the example.
-// Note: The default values may contain function calls or references enclosed in square brackets.
-// The function returns an error if there is any issue with marshaling the default values.
+// The default values of the optional parameters are rendered in Bicep syntax (see toBicepLiteral);
+// if any of them is an ARM expression that cannot be converted, usageFallbackNote follows the code block.
 func generateUsageSection(template *types.Template) (string, error) {
 	var builder strings.Builder
 
@@ -615,32 +802,21 @@ func generateUsageSection(template *types.Template) (string, error) {
 
 	// Optional parameters (with a default value).
 	builder.WriteString("\n    // Optional parameters\n")
+	hasFallback := false
 	for _, parameter := range template.Parameters {
 		if parameter.IsRequired() {
 			continue
 		}
-		jsonValue, err := json.MarshalIndent(parameter.DefaultValue, "    ", "  ")
-		if err != nil {
-			return "", fmt.Errorf("failed to marshal default value: %w", err)
-		}
-		defaultValue := string(jsonValue)
-
-		// Remove quotes from keys.
-		re := regexp.MustCompile(`"(\w+)":`)
-		defaultValue = re.ReplaceAllString(defaultValue, "$1:")
-
-		// Replace double quotes with single quotes.
-		defaultValue = strings.ReplaceAll(defaultValue, "\"", "'")
-
-		// Remove commas.
-		defaultValue = strings.ReplaceAll(defaultValue, ",", "")
-
-		builder.WriteString(fmt.Sprintf("    %s: %s\n", parameter.Name, defaultValue))
+		hasFallback = hasFallback || hasUnconvertibleExpression(parameter.DefaultValue)
+		builder.WriteString(fmt.Sprintf("    %s: %s\n", parameter.Name, toBicepLiteral(parameter.DefaultValue, usageParamsIndent)))
 	}
 	builder.WriteString("  }\n")
 	builder.WriteString("}\n")
 	builder.WriteString("```\n")
-	builder.WriteString("\n> Note: In the default values, strings enclosed in square brackets (e.g. '[resourceGroup().location]' or '[__bicep.function_name(args...)']) represent function calls or references.\n") //nolint:lll // Ignore long line length.
+
+	if hasFallback {
+		builder.WriteString("\n" + usageFallbackNote + "\n")
+	}
 
 	return builder.String(), nil
 }
@@ -685,11 +861,24 @@ func readFileContent(filename string) (string, error) {
 	return string(bytes), nil
 }
 
+// isResourceDerivedType reports whether the type string is a resource-derived type in Bicep syntax.
+func isResourceDerivedType(t string) bool {
+	return strings.HasPrefix(t, "resourceInput<") || strings.HasPrefix(t, "resourceOutput<")
+}
+
 // extractType extracts the type from a type string.
-// If the type is a user defined data type, it returns the name of it.
+// If the type is a user defined data type, it returns the name it is displayed under: the name in
+// definitionNames (see types.Template.DefinitionNames) if present, otherwise the name in the reference
+// (so a wildcard-imported type whose namespace was kept, e.g. "_1.sizeT", is shown as such).
 // If the type is array and items are provided, it returns the proper array type notation.
 // Secure ARM types encode the security flag in the display string itself.
-func extractType(t string, items *types.Items) string {
+// Resource-derived types (resourceInput<'...'>.path | resourceOutput<'...'>.path) are rendered as inline code,
+// so that characters such as "<" and "*" are not interpreted as markdown.
+func extractType(t string, items *types.Items, definitionNames map[string]string) string {
+	if isResourceDerivedType(t) {
+		return "`" + t + "`"
+	}
+
 	switch strings.ToLower(t) {
 	case "securestring":
 		return "string (secure)"
@@ -700,13 +889,16 @@ func extractType(t string, items *types.Items) string {
 	// Handle UDDTs
 	if strings.HasPrefix(t, "#/definitions/") {
 		split := strings.Split(t, "/")
-		return split[len(split)-1] + " (uddt)"
+		return definitionName(split[len(split)-1], definitionNames) + " (uddt)"
 	}
 
 	// Handle arrays with item type info
 	if t == "array" && items != nil {
 		// Handle items with type
 		if items.Type != nil {
+			if isResourceDerivedType(*items.Type) {
+				return "`" + *items.Type + "[]`"
+			}
 			return *items.Type + "[]"
 		}
 
@@ -715,13 +907,21 @@ func extractType(t string, items *types.Items) string {
 			ref := *items.Ref
 			if strings.HasPrefix(ref, "#/definitions/") {
 				split := strings.Split(ref, "/")
-				return split[len(split)-1] + "[] (uddt)"
+				return definitionName(split[len(split)-1], definitionNames) + "[] (uddt)"
 			}
 			return ref + "[]"
 		}
 	}
 
 	return t
+}
+
+// definitionName returns the display name of the definition with the given original name.
+func definitionName(original string, definitionNames map[string]string) string {
+	if display, ok := definitionNames[original]; ok {
+		return display
+	}
+	return original
 }
 
 // extractDescription extracts the description from the given metadata and returns it.

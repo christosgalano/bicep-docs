@@ -34,7 +34,10 @@ The output will be a corresponding README.md file in the same directory as the m
 If the input is a Bicep file, the output must be a file; otherwise an error will be returned.
 The default value for the output is `README.md`, relative to he directory where the command is executed.
 
-If the Markdown file already exists, it will be overwritten.
+If the Markdown file already exists, it is overwritten by default (--mode replace). With --mode inject
+(or --mode auto when the file contains them) only the content between the <!-- BEGIN_BICEP_DOCS -->
+and <!-- END_BICEP_DOCS --> markers is updated and everything else in the file is preserved.
+Use --no-title to omit the top-level title from the generated Markdown.
 
 Azure CLI or the Bicep CLI must be [installed](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/install) for this tool to work.
 
@@ -59,6 +62,19 @@ Parse a Bicep file and generate a README.md excluding the user-defined sections:
 Parse a Bicep file and generate a README.md including only the resources and modules in that order:
 
 	bicep-docs ---input main.bicep --include-sections resources,modules
+
+Parse a directory and document every Bicep module file, e.g. storage.module.bicep -> storage.module.md:
+
+	bicep-docs -i ./bicep --pattern '*.module.bicep'
+
+Keep the settings in a config file (.bicep-docs.yaml in the working directory is picked up automatically);
+flags given on the command line take precedence over it:
+
+	bicep-docs --config .bicep-docs.yaml --mode replace
+
+Check that the documentation is up to date without writing anything (exits with code 1 otherwise):
+
+	bicep-docs -i ./bicep --check
 
 For full usage details, run `bicep-docs --help`.
 */

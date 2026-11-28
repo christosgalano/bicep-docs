@@ -24,8 +24,6 @@ module reference_name 'path_to_module | container_registry_reference' = {
 }
 ```
 
-> Note: In the default values, strings enclosed in square brackets (e.g. '[resourceGroup().location]' or '[__bicep.function_name(args...)']) represent function calls or references.
-
 ## Modules
 
 | Symbolic Name | Source | Description |
@@ -34,9 +32,9 @@ module reference_name 'path_to_module | container_registry_reference' = {
 
 ## Resources
 
-| Symbolic Name | Type | Description |
-| --- | --- | --- |
-| test_resource | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | This is a test resource. |
+| Symbolic Name | Type | API Version | Description |
+| --- | --- | --- | --- |
+| test_resource | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | 2023-01-01 | This is a test resource. |
 
 ## Parameters
 

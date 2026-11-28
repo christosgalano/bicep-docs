@@ -31,6 +31,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -77,6 +78,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -153,6 +155,7 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a storage account resource array.",
 			},
 		},
@@ -220,6 +223,8 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "servicePlan",
 				Type:         "Microsoft.Web/serverfarms",
+				APIVersion:   "2024-04-01",
+				Existing:     true,
 				Description:  "Get App Service Plan Object",
 			},
 		},
@@ -272,18 +277,21 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName: "conditional_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Condition:    "deploy && environment == 'prod'",
 				Description:  "This is a conditional resource.",
 			},
 			{
 				SymbolicName: "loop_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Condition:    "deploy",
 				Description:  "This is a conditional loop resource.",
 			},
 			{
 				SymbolicName: "plain_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is an unconditional resource.",
 			},
 		},
@@ -346,17 +354,20 @@ func TestParseTemplates(t *testing.T) {
 			{
 				SymbolicName:    "idempotent_resource",
 				Type:            "Microsoft.Storage/storageAccounts",
+				APIVersion:      "2023-01-01",
 				OnlyIfNotExists: true,
 				Description:     "This is a resource that is only created if it does not exist.",
 			},
 			{
 				SymbolicName: "plain_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a plain resource.",
 			},
 			{
 				SymbolicName: "retry_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				RetryOn:      "['ServerError', 'Conflict'], 3",
 				Description:  "This is a resource with retry behavior.",
 			},
@@ -364,6 +375,174 @@ func TestParseTemplates(t *testing.T) {
 		Metadata: &types.Metadata{
 			Name:        strPtr("decorators-test"),
 			Description: strPtr("Template that exercises resource decorators."),
+		},
+	}
+
+	existingTemplate := &types.Template{
+		FileName: "testdata/existing.bicep",
+		Parameters: []types.Parameter{
+			{
+				Name:         "deploy",
+				Type:         "bool",
+				DefaultValue: true,
+				Metadata: &types.Metadata{
+					Description: strPtr("Whether to look up the optional resources."),
+				},
+			},
+		},
+		Resources: []types.Resource{
+			{
+				SymbolicName: "existing_conditional",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Condition:    "deploy",
+				Existing:     true,
+				Description:  "This is a conditional existing resource.",
+			},
+			{
+				SymbolicName: "existing_loop",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Existing:     true,
+				Description:  "This is an existing resource with a loop.",
+			},
+			{
+				SymbolicName: "existing_plain",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Existing:     true,
+				Description:  "This is a plain existing resource.",
+			},
+			{
+				SymbolicName: "new_resource",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Description:  "This is a new resource.",
+			},
+			{
+				SymbolicName:   "null_if_not_found",
+				Type:           "Microsoft.Storage/storageAccounts",
+				APIVersion:     "2023-01-01",
+				Existing:       true,
+				NullIfNotFound: true,
+				Description:    "This is an existing resource that is null if not found.",
+			},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("existing-test"),
+			Description: strPtr("Template that exercises existing resources and @nullIfNotFound."),
+		},
+	}
+
+	batchSizeTemplate := &types.Template{
+		FileName: "testdata/batchsize.bicep",
+		Modules: []types.Module{
+			{SymbolicName: "batch_module", Source: "./modules/test_module/main.bicep", BatchSize: "2", Description: "This is a module loop with a batch size."},
+			{SymbolicName: "plain_module", Source: "./modules/test_module/main.bicep", Description: "This is a module loop without a batch size."},
+		},
+		Resources: []types.Resource{
+			{
+				SymbolicName: "batch_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", BatchSize: "1",
+				Description: "This is a resource loop with a batch size.",
+			},
+			{SymbolicName: "plain_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Description: "This is a plain resource."},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("batchsize-test"),
+			Description: strPtr("Template that exercises the @batchSize decorator."),
+		},
+	}
+
+	extensionsTemplate := &types.Template{
+		FileName: "testdata/extensions.bicep",
+		Resources: []types.Resource{
+			{
+				SymbolicName: "credential", Type: "Microsoft.Graph/applications/federatedIdentityCredentials", APIVersion: "v1.0", Existing: true,
+				Description: "A federated identity credential of the group.",
+			},
+			{SymbolicName: "group", Type: "Microsoft.Graph/groups", APIVersion: "v1.0", Description: "The Microsoft Graph group."},
+			{SymbolicName: "st", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, Description: "A storage account (ARM resource)."},
+		},
+		Extensions: []types.Extension{{Alias: "graph", Provider: "MicrosoftGraph", Version: "1.0.0"}},
+		Parameters: []types.Parameter{
+			{Name: "groupName", Type: "string", Metadata: &types.Metadata{Description: strPtr("Display name of the group.")}},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("extensions-test"),
+			Description: strPtr("Template that exercises Bicep extensions (Microsoft Graph)."),
+		},
+	}
+
+	importsMetadata := func(description string) *types.Metadata {
+		return &types.Metadata{Description: strPtr(description), ImportedFrom: &types.ImportedFrom{SourceTemplate: "imports_types.bicep"}}
+	}
+	importsTemplate := &types.Template{
+		FileName: "testdata/imports.bicep",
+		Parameters: []types.Parameter{
+			{
+				Name: "local", Type: "#/definitions/localT", Metadata: &types.Metadata{Description: strPtr("A local value.")},
+				DefaultValue: map[string]any{"name": "a", "tags": map[string]any{}, "size": "small", "sizes": []any{}},
+			},
+			{Name: "settings", Type: "#/definitions/_1.settingsT", DefaultValue: map[string]any{"port": float64(80)}, Metadata: &types.Metadata{Description: strPtr("Shared settings.")}},
+			{Name: "size", Type: "#/definitions/_1.sizeT", DefaultValue: "small", Metadata: &types.Metadata{Description: strPtr("Size of the deployment.")}},
+			{Name: "tags", Type: "#/definitions/tagsT", DefaultValue: map[string]any{}, Metadata: &types.Metadata{Description: strPtr("Resource tags.")}},
+		},
+		UserDefinedDataTypes: []types.UserDefinedDataType{
+			{Name: "settingsT", Metadata: importsMetadata("Shared settings type.")},
+			{Name: "sizeT", Metadata: importsMetadata("Shared size type.")},
+			{Name: "localT", Metadata: &types.Metadata{Description: strPtr("A local type.")}},
+			{Name: "tagsT", Metadata: importsMetadata("Shared tag type.")},
+		},
+		UserDefinedFunctions: []types.UserDefinedFunction{
+			{Name: "localFn", Metadata: &types.Metadata{Description: strPtr("A local function.")}},
+			{Name: "prefixName", Metadata: importsMetadata("Prefixes a name.")},
+			{Name: "suffixName", Metadata: importsMetadata("Suffixes a name.")},
+		},
+		Outputs: []types.Output{
+			{Name: "localized", Type: "string"},
+			{Name: "prefixed", Type: "string"},
+			{Name: "sizeOut", Type: "#/definitions/_1.sizeT"},
+			{Name: "suffixed", Type: "string"},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("imports-test"),
+			Description: strPtr("Template that exercises imported types and functions."),
+		},
+	}
+
+	const stg = "Microsoft.Storage/storageAccounts@2023-05-01"
+	derivedTemplate := &types.Template{
+		FileName: "testdata/derived.bicep",
+		Resources: []types.Resource{
+			{
+				SymbolicName: "stg",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-05-01",
+				Existing:     true,
+				Description:  "The existing storage account.",
+			},
+		},
+		Parameters: []types.Parameter{
+			{Name: "accountProps", Type: "resourceInput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
+			{Name: "derived", Type: "#/definitions/derivedT", Metadata: &types.Metadata{Description: strPtr("A type reference.")}},
+			{
+				Name: "ipRules", Type: "array", Metadata: &types.Metadata{Description: strPtr("IP rules.")},
+				Items: &types.Items{Type: strPtr("resourceInput<'" + stg + "'>.properties.networkAcls.ipRules[*]")},
+			},
+			{
+				Name: "networkAcls", Type: "resourceInput<'" + stg + "'>.properties.networkAcls", Nullable: true,
+				Metadata: &types.Metadata{Description: strPtr("Optional network ACLs.")},
+			},
+			{Name: "skuName", Type: "resourceInput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
+			{Name: "tagValue", Type: "resourceInput<'" + stg + "'>.tags.*", Metadata: &types.Metadata{Description: strPtr("A tag value.")}},
+		},
+		Outputs: []types.Output{
+			{Name: "properties", Type: "resourceOutput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
+			{Name: "skuNameOut", Type: "resourceOutput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("derived-test"),
+			Description: strPtr("Template that exercises resource-derived types."),
 		},
 	}
 
@@ -450,6 +629,51 @@ func TestParseTemplates(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "existing_template",
+			args: args{
+				bicepFile: "testdata/existing.bicep",
+				armFile:   "testdata/existing.json",
+			},
+			want:    existingTemplate,
+			wantErr: false,
+		},
+		{
+			name: "batch_size_template",
+			args: args{
+				bicepFile: "testdata/batchsize.bicep",
+				armFile:   "testdata/batchsize.json",
+			},
+			want:    batchSizeTemplate,
+			wantErr: false,
+		},
+		{
+			name: "imports_template",
+			args: args{
+				bicepFile: "testdata/imports.bicep",
+				armFile:   "testdata/imports.json",
+			},
+			want:    importsTemplate,
+			wantErr: false,
+		},
+		{
+			name: "extensions_template",
+			args: args{
+				bicepFile: "testdata/extensions.bicep",
+				armFile:   "testdata/extensions.json",
+			},
+			want:    extensionsTemplate,
+			wantErr: false,
+		},
+		{
+			name: "derived_template",
+			args: args{
+				bicepFile: "testdata/derived.bicep",
+				armFile:   "testdata/derived.json",
+			},
+			want:    derivedTemplate,
+			wantErr: false,
+		},
+		{
 			name: "non_existent_template",
 			args: args{
 				bicepFile: "testdata/non-existent.bicep",
@@ -483,6 +707,10 @@ func TestParseTemplates(t *testing.T) {
 			compareVariables(t, got.Variables, tt.want.Variables)
 			compareOutputs(t, got.Outputs, tt.want.Outputs)
 			compareMetadata(t, got.Metadata, tt.want.Metadata)
+			compareImportedSources(t, got, tt.want)
+			if !reflect.DeepEqual(got.Extensions, tt.want.Extensions) {
+				t.Errorf("Extensions = %v, want %v", got.Extensions, tt.want.Extensions)
+			}
 		})
 	}
 }
@@ -524,6 +752,7 @@ func Test_parseBicepTemplate(t *testing.T) {
 				{
 					SymbolicName: "test_resource",
 					Type:         "Microsoft.Storage/storageAccounts",
+					APIVersion:   "2023-01-01",
 					Description:  "This is a test resource.",
 				},
 			},
@@ -534,6 +763,47 @@ func Test_parseBicepTemplate(t *testing.T) {
 				},
 			},
 			wantErr: false,
+		},
+		{
+			name: "batch_size",
+			args: args{
+				bicepFile: "testdata/batchsize.bicep",
+			},
+			wantModules: []types.Module{
+				{SymbolicName: "batch_module", Source: "./modules/test_module/main.bicep", BatchSize: "2", Description: "This is a module loop with a batch size."},
+				{SymbolicName: "plain_module", Source: "./modules/test_module/main.bicep", Description: "This is a module loop without a batch size."},
+			},
+			wantResources: []types.Resource{
+				{
+					SymbolicName: "batch_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", BatchSize: "1",
+					Description: "This is a resource loop with a batch size.",
+				},
+				{SymbolicName: "plain_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Description: "This is a plain resource."},
+			},
+			wantVariables: []types.Variable{},
+			wantErr:       false,
+		},
+		{
+			name: "existing",
+			args: args{
+				bicepFile: "testdata/existing.bicep",
+			},
+			wantModules: []types.Module{},
+			wantResources: []types.Resource{
+				{
+					SymbolicName: "existing_conditional", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Condition: "deploy", Existing: true,
+					Description: "This is a conditional existing resource.",
+				},
+				{SymbolicName: "existing_loop", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, Description: "This is an existing resource with a loop."},
+				{SymbolicName: "existing_plain", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, Description: "This is a plain existing resource."},
+				{SymbolicName: "new_resource", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Description: "This is a new resource."},
+				{
+					SymbolicName: "null_if_not_found", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, NullIfNotFound: true,
+					Description: "This is an existing resource that is null if not found.",
+				},
+			},
+			wantVariables: []types.Variable{},
+			wantErr:       false,
 		},
 		{
 			name: "func_description_does_not_leak_to_variable",
@@ -719,6 +989,7 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 			},
 		},
 		{
@@ -729,7 +1000,113 @@ func Test_parseResource(t *testing.T) {
 			want: &types.Resource{
 				SymbolicName: "test",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Condition:    "deploy && environment == 'prod'",
+			},
+		},
+		{
+			name: "existing_plain",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Existing:     true,
+			},
+		},
+		{
+			name: "existing_conditional",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing = if (deploy) {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Existing:     true,
+				Condition:    "deploy",
+			},
+		},
+		{
+			name: "existing_loop",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing = [for i in range(0, 2): {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Existing:     true,
+			},
+		},
+		{
+			name: "existing_arbitrary_spacing",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01'   existing   =   {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Existing:     true,
+			},
+		},
+		{
+			name: "existing_no_space_before_equals",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-01-01' existing= {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+				Existing:     true,
+			},
+		},
+		{
+			name: "symbolic_name_existing_is_not_existing_resource",
+			args: args{
+				line: "resource existing 'Microsoft.Storage/storageAccounts@2023-01-01' = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "existing",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
+			},
+		},
+		{
+			name: "extension_resource_version",
+			args: args{
+				line: "resource group 'Microsoft.Graph/groups@v1.0' = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "group",
+				Type:         "Microsoft.Graph/groups",
+				APIVersion:   "v1.0",
+			},
+		},
+		{
+			name: "preview_api_version",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts@2023-05-01-preview' existing = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-05-01-preview",
+				Existing:     true,
+			},
+		},
+		{
+			name: "type_without_version",
+			args: args{
+				line: "resource test 'Microsoft.Storage/storageAccounts' = {",
+			},
+			want: &types.Resource{
+				SymbolicName: "test",
+				Type:         "Microsoft.Storage/storageAccounts",
 			},
 		},
 		{
@@ -857,6 +1234,8 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 		expectedConsumed        bool
 		expectedRetryOn         string
 		expectedOnlyIfNotExists bool
+		expectedNullIfNotFound  bool
+		expectedBatchSize       string
 	}{
 		{
 			name:                    "retry_on_only",
@@ -880,6 +1259,36 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 			expectedOnlyIfNotExists: true,
 		},
 		{
+			name:                   "null_if_not_found_only",
+			lines:                  []string{"@nullIfNotFound()"},
+			expectedConsumed:       true,
+			expectedNullIfNotFound: true,
+		},
+		{
+			name:                   "null_if_not_found_sys_prefix_and_spacing",
+			lines:                  []string{"@sys.nullIfNotFound( )"},
+			expectedConsumed:       true,
+			expectedNullIfNotFound: true,
+		},
+		{
+			name:              "batch_size",
+			lines:             []string{"@batchSize(2)"},
+			expectedConsumed:  true,
+			expectedBatchSize: "2",
+		},
+		{
+			name:              "batch_size_sys_prefix_and_spacing",
+			lines:             []string{"@sys.batchSize( 10 )"},
+			expectedConsumed:  true,
+			expectedBatchSize: "10",
+		},
+		{
+			name:              "batch_size_expression",
+			lines:             []string{"@batchSize(max(1, 2))"},
+			expectedConsumed:  true,
+			expectedBatchSize: "max(1, 2)",
+		},
+		{
 			name:                    "not_a_decorator",
 			lines:                   []string{"@minLength(3)"},
 			expectedConsumed:        false,
@@ -901,6 +1310,12 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 			if pending.retryOn != tt.expectedRetryOn {
 				t.Errorf("retryOn = %q, want %q", pending.retryOn, tt.expectedRetryOn)
 			}
+			if pending.batchSize != tt.expectedBatchSize {
+				t.Errorf("batchSize = %q, want %q", pending.batchSize, tt.expectedBatchSize)
+			}
+			if pending.nullIfNotFound != tt.expectedNullIfNotFound {
+				t.Errorf("nullIfNotFound = %v, want %v", pending.nullIfNotFound, tt.expectedNullIfNotFound)
+			}
 			if pending.onlyIfNotExists != tt.expectedOnlyIfNotExists {
 				t.Errorf("onlyIfNotExists = %v, want %v", pending.onlyIfNotExists, tt.expectedOnlyIfNotExists)
 			}
@@ -911,7 +1326,7 @@ func Test_pendingDeclaration_applyDecorator(t *testing.T) {
 func Test_parseDeclarationLine_decoratorAttribution(t *testing.T) {
 	// Decorators pending before a module or variable declaration must not leak into it,
 	// and must only be applied to resource declarations.
-	pending := pendingDeclaration{description: "desc", retryOn: "['ServerError'], 3", onlyIfNotExists: true}
+	pending := pendingDeclaration{description: "desc", retryOn: "['ServerError'], 3", onlyIfNotExists: true, nullIfNotFound: true, batchSize: "3"}
 
 	var modules []types.Module
 	var resources []types.Resource
@@ -927,14 +1342,20 @@ func Test_parseDeclarationLine_decoratorAttribution(t *testing.T) {
 		t.Fatal("expected variable declaration to match")
 	}
 
-	if len(modules) != 1 || len(resources) != 1 || len(variables) != 1 {
-		t.Fatalf("declarations: got %d modules, %d resources, %d variables; want 1 of each", len(modules), len(resources), len(variables))
+	wantModules := []types.Module{{SymbolicName: "test", Source: "./main.bicep", BatchSize: "3", Description: "desc"}}
+	wantResources := []types.Resource{{
+		SymbolicName: "test", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01",
+		RetryOn: "['ServerError'], 3", OnlyIfNotExists: true, NullIfNotFound: true, BatchSize: "3", Description: "desc",
+	}}
+	wantVariables := []types.Variable{{Name: "test", Description: "desc"}}
+	if !reflect.DeepEqual(modules, wantModules) {
+		t.Errorf("modules = %+v, want %+v", modules, wantModules)
 	}
-	if resources[0].RetryOn != "['ServerError'], 3" || !resources[0].OnlyIfNotExists {
-		t.Errorf("resource decorators not applied: %+v", resources[0])
+	if !reflect.DeepEqual(resources, wantResources) {
+		t.Errorf("resources = %+v, want %+v", resources, wantResources)
 	}
-	if modules[0].Description != "desc" || variables[0].Description != "desc" {
-		t.Errorf("description not applied: module %q, variable %q", modules[0].Description, variables[0].Description)
+	if !reflect.DeepEqual(variables, wantVariables) {
+		t.Errorf("variables = %+v, want %+v", variables, wantVariables)
 	}
 }
 
@@ -1008,6 +1429,9 @@ func compareModules(t *testing.T, got, want []types.Module) {
 		if got[i].Condition != want[i].Condition {
 			t.Errorf("Module[%d].Condition = %v, want %v", i, got[i].Condition, want[i].Condition)
 		}
+		if got[i].BatchSize != want[i].BatchSize {
+			t.Errorf("Module[%d].BatchSize = %v, want %v", i, got[i].BatchSize, want[i].BatchSize)
+		}
 		if got[i].Description != want[i].Description {
 			t.Errorf("Module[%d].Description = %v, want %v", i, got[i].Description, want[i].Description)
 		}
@@ -1021,23 +1445,8 @@ func compareResources(t *testing.T, got, want []types.Resource) {
 		return
 	}
 	for i := range got {
-		if got[i].SymbolicName != want[i].SymbolicName {
-			t.Errorf("Resource[%d].SymbolicName = %v, want %v", i, got[i].SymbolicName, want[i].SymbolicName)
-		}
-		if got[i].Type != want[i].Type {
-			t.Errorf("Resource[%d].Type = %v, want %v", i, got[i].Type, want[i].Type)
-		}
-		if got[i].Condition != want[i].Condition {
-			t.Errorf("Resource[%d].Condition = %v, want %v", i, got[i].Condition, want[i].Condition)
-		}
-		if got[i].RetryOn != want[i].RetryOn {
-			t.Errorf("Resource[%d].RetryOn = %v, want %v", i, got[i].RetryOn, want[i].RetryOn)
-		}
-		if got[i].OnlyIfNotExists != want[i].OnlyIfNotExists {
-			t.Errorf("Resource[%d].OnlyIfNotExists = %v, want %v", i, got[i].OnlyIfNotExists, want[i].OnlyIfNotExists)
-		}
-		if got[i].Description != want[i].Description {
-			t.Errorf("Resource[%d].Description = %v, want %v", i, got[i].Description, want[i].Description)
+		if got[i] != want[i] {
+			t.Errorf("Resource[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}
 }
@@ -1054,6 +1463,10 @@ func compareParameters(t *testing.T, got, want []types.Parameter) {
 		}
 		if got[i].Type != want[i].Type {
 			t.Errorf("Parameter[%d].Type = %v, want %v", i, got[i].Type, want[i].Type)
+		}
+
+		if want[i].Items != nil && (got[i].Items == nil || !reflect.DeepEqual(got[i].Items.Type, want[i].Items.Type)) {
+			t.Errorf("Parameter[%d].Items = %+v, want %+v", i, got[i].Items, want[i].Items)
 		}
 
 		if !reflect.DeepEqual(got[i].DefaultValue, want[i].DefaultValue) {
@@ -1116,6 +1529,36 @@ func compareMetadata(t *testing.T, got, want *types.Metadata) {
 			t.Errorf("Metadata.Description presence mismatch")
 		} else if got.Description != nil && *got.Description != *want.Description {
 			t.Errorf("Metadata.Description = %v, want %v", *got.Description, *want.Description)
+		}
+	}
+}
+
+// compareImportedSources compares the import source of the user-defined types and functions.
+// Templates whose expectation lists no user-defined types or functions are skipped.
+func compareImportedSources(t *testing.T, got, want *types.Template) {
+	t.Helper()
+	if len(want.UserDefinedDataTypes) > 0 {
+		gotSources, wantSources := map[string]string{}, map[string]string{}
+		for i := range got.UserDefinedDataTypes {
+			gotSources[got.UserDefinedDataTypes[i].Name] = got.UserDefinedDataTypes[i].Metadata.ImportedSource()
+		}
+		for i := range want.UserDefinedDataTypes {
+			wantSources[want.UserDefinedDataTypes[i].Name] = want.UserDefinedDataTypes[i].Metadata.ImportedSource()
+		}
+		if !reflect.DeepEqual(gotSources, wantSources) {
+			t.Errorf("UserDefinedDataTypes import sources = %v, want %v", gotSources, wantSources)
+		}
+	}
+	if len(want.UserDefinedFunctions) > 0 {
+		gotSources, wantSources := map[string]string{}, map[string]string{}
+		for i := range got.UserDefinedFunctions {
+			gotSources[got.UserDefinedFunctions[i].Name] = got.UserDefinedFunctions[i].Metadata.ImportedSource()
+		}
+		for i := range want.UserDefinedFunctions {
+			wantSources[want.UserDefinedFunctions[i].Name] = want.UserDefinedFunctions[i].Metadata.ImportedSource()
+		}
+		if !reflect.DeepEqual(gotSources, wantSources) {
+			t.Errorf("UserDefinedFunctions import sources = %v, want %v", gotSources, wantSources)
 		}
 	}
 }

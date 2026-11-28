@@ -1,0 +1,10 @@
+- id: bicep-docs
+  name: bicep-docs
+  description: >-
+    Generate or update Markdown documentation for Bicep templates.
+    Requires the Bicep CLI or Azure CLI (az bicep) to be available on PATH.
+  language: golang
+  entry: bicep-docs
+  files: \.bicep$
+  pass_filenames: false
+  args: [--input, .]

@@ -16,6 +16,7 @@ var (
 		types.UsageSection,
 		types.ModulesSection,
 		types.ResourcesSection,
+		types.ExtensionsSection,
 		types.ParametersSection,
 		types.UserDefinedDataTypesSection,
 		types.UserDefinedFunctionsSection,
@@ -31,6 +32,9 @@ func TestCreateFile(t *testing.T) {
 	stringType := "string"
 	positiveIntType := "#/definitions/positive_int"
 
+	importedRef := "#/definitions/_1.sizeT"
+	derivedItemsType := "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls.ipRules[*]"
+
 	basicTemplate := &types.Template{
 		FileName: "test.bicep",
 		Modules: []types.Module{
@@ -44,6 +48,7 @@ func TestCreateFile(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -106,6 +111,7 @@ func TestCreateFile(t *testing.T) {
 			{
 				SymbolicName: "test_resource",
 				Type:         "Microsoft.Storage/storageAccounts",
+				APIVersion:   "2023-01-01",
 				Description:  "This is a test resource.",
 			},
 		},
@@ -762,12 +768,14 @@ func TestCreateFile(t *testing.T) {
 						{
 							SymbolicName: "conditional_resource",
 							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-01-01",
 							Condition:    "deploy || force",
 							Description:  "This is a conditional resource.",
 						},
 						{
 							SymbolicName: "plain_resource",
 							Type:         "Microsoft.Web/serverfarms",
+							APIVersion:   "2022-09-01",
 							Description:  "This is a plain resource.",
 						},
 					},
@@ -787,18 +795,21 @@ func TestCreateFile(t *testing.T) {
 						{
 							SymbolicName: "retry_resource",
 							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-01-01",
 							RetryOn:      "['ServerError', 'Conflict'], 3",
 							Description:  "This is a resource with retry behavior.",
 						},
 						{
 							SymbolicName:    "idempotent_resource",
 							Type:            "Microsoft.Storage/storageAccounts",
+							APIVersion:      "2023-01-01",
 							OnlyIfNotExists: true,
 							Description:     "This is a resource that is only created if it does not exist.",
 						},
 						{
 							SymbolicName: "plain_resource",
 							Type:         "Microsoft.Web/serverfarms",
+							APIVersion:   "2022-09-01",
 							Description:  "This is a plain resource.",
 						},
 					},
@@ -807,6 +818,235 @@ func TestCreateFile(t *testing.T) {
 			},
 			wantErr:   false,
 			checkFile: "./testdata/decorators.md",
+		},
+		{
+			name: "existing resources",
+			args: args{
+				filename: "existing.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Resources: []types.Resource{
+						{
+							SymbolicName: "existing_plain",
+							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-01-01",
+							Existing:     true,
+							Description:  "This is a plain existing resource.",
+						},
+						{
+							SymbolicName:   "null_if_not_found",
+							Type:           "Microsoft.Storage/storageAccounts",
+							APIVersion:     "2023-01-01",
+							Existing:       true,
+							NullIfNotFound: true,
+							Description:    "This is an existing resource that is null if not found.",
+						},
+						{
+							SymbolicName: "new_resource",
+							Type:         "Microsoft.Web/serverfarms",
+							APIVersion:   "2022-09-01",
+							Description:  "This is a new resource.",
+						},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/existing.md",
+		},
+		{
+			name: "api version and batch size",
+			args: args{
+				filename: "batch_size.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Modules: []types.Module{
+						{
+							SymbolicName: "batch_module",
+							Source:       "./modules/batch/main.bicep",
+							BatchSize:    "2",
+							Description:  "This is a module loop with a batch size.",
+						},
+						{
+							SymbolicName: "plain_module",
+							Source:       "./modules/plain/main.bicep",
+							Description:  "This is a plain module.",
+						},
+					},
+					Resources: []types.Resource{
+						{
+							SymbolicName: "batch_resource",
+							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-05-01",
+							BatchSize:    "1",
+							Description:  "This is a resource loop with a batch size.",
+						},
+						{
+							SymbolicName: "graph_group",
+							Type:         "Microsoft.Graph/groups",
+							APIVersion:   "v1.0",
+							Description:  "This is an extension resource.",
+						},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/batch_size.md",
+		},
+		{
+			name: "extensions",
+			args: args{
+				filename: "extensions.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Resources: []types.Resource{
+						{
+							SymbolicName: "graph_credential",
+							Type:         "Microsoft.Graph/applications/federatedIdentityCredentials",
+							APIVersion:   "v1.0",
+							Description:  "This is a Graph child resource.",
+						},
+						{
+							SymbolicName: "graph_group",
+							Type:         "Microsoft.Graph/groups",
+							APIVersion:   "v1.0",
+							Description:  "This is a Graph resource.",
+						},
+						{
+							SymbolicName: "st",
+							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-05-01",
+							Description:  "This is an ARM resource.",
+						},
+					},
+					Extensions: []types.Extension{
+						{Alias: "graph", Provider: "MicrosoftGraph", Version: "1.0.0"},
+						{Alias: "kubernetes", Provider: "Kubernetes", Version: "1.0.0"},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/extensions.md",
+		},
+		{
+			name: "imported types and functions",
+			args: args{
+				filename: "imports.md",
+				template: &types.Template{
+					FileName:        "test.bicep",
+					DefinitionNames: map[string]string{"_1.settingsT": "settingsT", "_1.sizeT": "sizeT"},
+					Parameters: []types.Parameter{
+						{Name: "settings", Type: "#/definitions/_1.settingsT", Metadata: localMetadata("Shared settings.")},
+						{Name: "size", Type: "#/definitions/_1.sizeT", DefaultValue: "small", Metadata: localMetadata("Size of the deployment.")},
+					},
+					UserDefinedDataTypes: []types.UserDefinedDataType{
+						{
+							Name: "localT",
+							Type: "object",
+							Properties: []types.UserDefinedDataTypeProperty{
+								{Name: "size", Type: "#/definitions/_1.sizeT"},
+								{Name: "sizes", Type: "array", Items: &types.Items{Ref: &importedRef}},
+							},
+							Metadata: localMetadata("A local type."),
+						},
+						{
+							Name: "settingsT",
+							Type: "object",
+							Properties: []types.UserDefinedDataTypeProperty{
+								{Name: "port", Type: "int", Metadata: localMetadata("The port.")},
+							},
+							Metadata: importedMetadata("Shared settings type.", "types.bicep"),
+						},
+						{
+							Name:     "sizeT",
+							Type:     "string",
+							Metadata: importedMetadata("Shared size type.", "types.bicep"),
+						},
+					},
+					UserDefinedFunctions: []types.UserDefinedFunction{
+						{
+							Name:     "localFn",
+							Output:   types.Output{Type: "string"},
+							Metadata: localMetadata("A local function."),
+						},
+						{
+							Name:     "prefixName",
+							Output:   types.Output{Type: "string"},
+							Metadata: importedMetadata("Prefixes a name.", "types.bicep"),
+						},
+					},
+					Outputs: []types.Output{
+						{Name: "sizeOut", Type: "#/definitions/_1.sizeT"},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/imports.md",
+		},
+		{
+			name: "resource derived types",
+			args: args{
+				filename: "derived.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Parameters: []types.Parameter{
+						{
+							Name:     "accountProps",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties",
+							Metadata: localMetadata("The storage account properties."),
+						},
+						{
+							Name:     "ipRules",
+							Type:     "array",
+							Items:    &types.Items{Type: &derivedItemsType},
+							Metadata: localMetadata("IP rules."),
+						},
+						{
+							Name:     "networkAcls",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls",
+							Nullable: true,
+							Metadata: localMetadata("Optional network ACLs."),
+						},
+						{
+							Name:     "tagValue",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.tags.*",
+							Metadata: localMetadata("A tag value."),
+						},
+					},
+					UserDefinedDataTypes: []types.UserDefinedDataType{
+						{
+							Name: "derivedT",
+							Type: "object",
+							Properties: []types.UserDefinedDataTypeProperty{
+								{
+									Name:     "sku",
+									Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.sku",
+									Metadata: localMetadata("The SKU."),
+								},
+							},
+							Metadata: localMetadata("A type with resource-derived properties."),
+						},
+						{
+							Name:     "kindT",
+							Type:     "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.kind",
+							Metadata: localMetadata("A resource-derived type alias."),
+						},
+					},
+					Outputs: []types.Output{
+						{
+							Name:     "properties",
+							Type:     "resourceOutput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties",
+							Metadata: localMetadata("The storage account properties."),
+						},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/derived.md",
 		},
 		{
 			name: "given path is a directory",
@@ -839,7 +1079,7 @@ func TestCreateFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Call CreateFile with the filename in the temporary directory
 			filename := filepath.Join(tempDir, tt.args.filename)
-			if err := CreateFile(filename, tt.args.template, false, defaultSections, tt.args.showAllDecorators); (err != nil) != tt.wantErr {
+			if err := CreateFile(filename, tt.args.template, &types.Options{Sections: defaultSections, ShowAllDecorators: tt.args.showAllDecorators, Mode: types.ModeReplace}); (err != nil) != tt.wantErr {
 				t.Errorf("CreateFile() error = %v, wantErr %v", err, tt.wantErr)
 			}
 

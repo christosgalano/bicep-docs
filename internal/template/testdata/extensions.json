@@ -1,0 +1,64 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "1225834163843174803"
+    },
+    "name": "extensions-test",
+    "description": "Template that exercises Bicep extensions (Microsoft Graph)."
+  },
+  "parameters": {
+    "groupName": {
+      "type": "string",
+      "metadata": {
+        "description": "Display name of the group."
+      }
+    }
+  },
+  "imports": {
+    "graph": {
+      "provider": "MicrosoftGraph",
+      "version": "1.0.0"
+    }
+  },
+  "resources": {
+    "group": {
+      "import": "graph",
+      "type": "Microsoft.Graph/groups@v1.0",
+      "properties": {
+        "displayName": "[parameters('groupName')]",
+        "mailEnabled": false,
+        "mailNickname": "[parameters('groupName')]",
+        "securityEnabled": true,
+        "uniqueName": "[parameters('groupName')]"
+      },
+      "metadata": {
+        "description": "The Microsoft Graph group."
+      }
+    },
+    "credential": {
+      "existing": true,
+      "import": "graph",
+      "type": "Microsoft.Graph/applications/federatedIdentityCredentials@v1.0",
+      "properties": {
+        "name": "applications/credential"
+      },
+      "metadata": {
+        "description": "A federated identity credential of the group."
+      }
+    },
+    "st": {
+      "existing": true,
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "st",
+      "metadata": {
+        "description": "A storage account (ARM resource)."
+      }
+    }
+  }
+}

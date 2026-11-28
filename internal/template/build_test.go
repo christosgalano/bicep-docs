@@ -2,6 +2,7 @@ package template
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +92,83 @@ func Test_commandExists(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := commandExists(tt.args.cmd); got != tt.want {
 				t.Fatalf("commandExists() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func Test_extractErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		stderr string
+		want   string
+	}{
+		{
+			name:   "multiple_errors",
+			stderr: "a.bicep(1,1) : Error BCP057: first\na.bicep(2,1) : Error BCP033: second\n",
+			want:   "a.bicep(1,1) : Error BCP057: first\na.bicep(2,1) : Error BCP033: second",
+		},
+		{
+			name:   "errors_mixed_with_warnings",
+			stderr: "a.bicep(1,1) : Error BCP057: first\na.bicep(2,1) : Warning no-unused-params: unused\na.bicep(3,1) : Error BCP033: second\n",
+			want:   "a.bicep(1,1) : Error BCP057: first\na.bicep(3,1) : Error BCP033: second",
+		},
+		{
+			name:   "warning_mentioning_error_excluded",
+			stderr: "a.bicep(1,1) : Warning retry-codes: ServerError is retried\na.bicep(2,1) : Error BCP057: real\n",
+			want:   "a.bicep(2,1) : Error BCP057: real",
+		},
+		{
+			name:   "no_error_lines_returns_full_stderr",
+			stderr: "  something went wrong\nsecond line\n",
+			want:   "something went wrong\nsecond line",
+		},
+		{
+			name:   "empty_stderr",
+			stderr: "",
+			want:   "",
+		},
+		{
+			name:   "crlf_line_endings",
+			stderr: "a.bicep(1,1) : Error BCP057: first\r\na.bicep(2,1) : Warning x: w\r\na.bicep(3,1) : Error BCP033: second\r\n",
+			want:   "a.bicep(1,1) : Error BCP057: first\na.bicep(3,1) : Error BCP033: second",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := extractErrors(tt.stderr); got != tt.want {
+				t.Errorf("extractErrors() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildBicepTemplate_MultipleDiagnostics(t *testing.T) {
+	tests := []struct {
+		name          string
+		bicepFile     string
+		wantSubstring []string
+	}{
+		{
+			name:          "reports_all_error_codes",
+			bicepFile:     "./testdata/multiple_errors.bicep",
+			wantSubstring: []string{"BCP057", "BCP033"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path, err := BuildBicepTemplate(tt.bicepFile)
+			if err == nil {
+				_ = os.Remove(path)
+				t.Fatal("BuildBicepTemplate() expected error, got nil")
+			}
+			for _, sub := range tt.wantSubstring {
+				if !strings.Contains(err.Error(), sub) {
+					t.Errorf("error %q does not contain %q", err.Error(), sub)
+				}
+			}
+			if strings.Contains(err.Error(), "Warning") {
+				t.Errorf("error %q should not contain warnings", err.Error())
 			}
 		})
 	}

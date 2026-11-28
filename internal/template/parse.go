@@ -29,6 +29,9 @@ var (
 	conditionStartRegex            = regexp.MustCompile(`[=:]\s*if\s*\(`)
 	retryOnStartRegex              = regexp.MustCompile(`^@(sys\.)?retryOn\(`)
 	onlyIfNotExistsRegex           = regexp.MustCompile(`^@(sys\.)?onlyIfNotExists\(\s*\)`)
+	nullIfNotFoundRegex            = regexp.MustCompile(`^@(sys\.)?nullIfNotFound\(\s*\)`)
+	batchSizeStartRegex            = regexp.MustCompile(`^@(sys\.)?batchSize\(`)
+	existingRegex                  = regexp.MustCompile(`^resource\s+\S+\s+'\S+'\s+existing\s*=`)
 )
 
 // ParseTemplates parses the Bicep and ARM templates and returns a populated types.Template struct.
@@ -139,7 +142,7 @@ func parseBicepTemplate(bicepFile string) ([]types.Module, []types.Resource, []t
 			continue
 		}
 
-		// Parse resource decorators (@retryOn, @onlyIfNotExists)
+		// Parse resource decorators (@retryOn, @onlyIfNotExists, @nullIfNotFound, @batchSize)
 		if pending.applyDecorator(line) {
 			continue
 		}
@@ -219,6 +222,8 @@ type pendingDeclaration struct {
 	description     string
 	retryOn         string
 	onlyIfNotExists bool
+	nullIfNotFound  bool
+	batchSize       string
 }
 
 // applyDecorator updates the pending state if the line is a supported resource decorator.
@@ -232,6 +237,14 @@ func (p *pendingDeclaration) applyDecorator(line string) bool {
 		p.onlyIfNotExists = true
 		return true
 	}
+	if nullIfNotFoundRegex.MatchString(line) {
+		p.nullIfNotFound = true
+		return true
+	}
+	if batchSize := parseBatchSize(line); batchSize != "" {
+		p.batchSize = batchSize
+		return true
+	}
 	return false
 }
 
@@ -241,6 +254,7 @@ func (p *pendingDeclaration) applyDecorator(line string) bool {
 func parseDeclarationLine(line string, pending pendingDeclaration, modules *[]types.Module, resources *[]types.Resource, variables *[]types.Variable) bool {
 	if module := parseModule(line); module != nil {
 		module.Description = pending.description
+		module.BatchSize = pending.batchSize
 		*modules = append(*modules, *module)
 		return true
 	}
@@ -248,6 +262,8 @@ func parseDeclarationLine(line string, pending pendingDeclaration, modules *[]ty
 		resource.Description = pending.description
 		resource.RetryOn = pending.retryOn
 		resource.OnlyIfNotExists = pending.onlyIfNotExists
+		resource.NullIfNotFound = pending.nullIfNotFound
+		resource.BatchSize = pending.batchSize
 		*resources = append(*resources, *resource)
 		return true
 	}
@@ -279,12 +295,14 @@ func parseModule(line string) *types.Module {
 func parseResource(line string) *types.Resource {
 	matches := resourceRegex.FindStringSubmatch(line)
 	if matches != nil {
-		resourceType := strings.Split(matches[2], "@")[0]
+		resourceType, apiVersion, _ := strings.Cut(matches[2], "@")
 		resourceType = strings.ReplaceAll(resourceType, "'", "")
 		return &types.Resource{
 			SymbolicName: matches[1],
 			Type:         resourceType,
+			APIVersion:   strings.ReplaceAll(apiVersion, "'", ""),
 			Condition:    parseCondition(line),
+			Existing:     existingRegex.MatchString(line),
 		}
 	}
 	return nil
@@ -309,6 +327,17 @@ func parseCondition(line string) string {
 // it returns an empty string.
 func parseRetryOn(line string) string {
 	loc := retryOnStartRegex.FindStringIndex(line)
+	if loc == nil {
+		return ""
+	}
+	return extractBalancedParens(line, loc[1])
+}
+
+// parseBatchSize extracts the argument of the @batchSize decorator from a line (e.g. "2").
+// If the line is not a @batchSize decorator, or the argument spans multiple lines,
+// it returns an empty string.
+func parseBatchSize(line string) string {
+	loc := batchSizeStartRegex.FindStringIndex(line)
 	if loc == nil {
 		return ""
 	}

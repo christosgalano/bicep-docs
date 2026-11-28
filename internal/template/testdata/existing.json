@@ -1,0 +1,82 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "15317257564002733000"
+    },
+    "name": "existing-test",
+    "description": "Template that exercises existing resources and @nullIfNotFound."
+  },
+  "parameters": {
+    "deploy": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Whether to look up the optional resources."
+      }
+    }
+  },
+  "resources": {
+    "existing_plain": {
+      "existing": true,
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "existingplain",
+      "metadata": {
+        "description": "This is a plain existing resource."
+      }
+    },
+    "existing_conditional": {
+      "condition": "[parameters('deploy')]",
+      "existing": true,
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "existingconditional",
+      "metadata": {
+        "description": "This is a conditional existing resource."
+      }
+    },
+    "existing_loop": {
+      "copy": {
+        "name": "existing_loop",
+        "count": "[length(range(0, 2))]"
+      },
+      "existing": true,
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "[format('existingloop{0}', range(0, 2)[copyIndex()])]",
+      "metadata": {
+        "description": "This is an existing resource with a loop."
+      }
+    },
+    "null_if_not_found": {
+      "existing": true,
+      "@options": {
+        "nullIfNotFound": []
+      },
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "nullifnotfound",
+      "metadata": {
+        "description": "This is an existing resource that is null if not found."
+      }
+    },
+    "new_resource": {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "newresource",
+      "location": "westus",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "metadata": {
+        "description": "This is a new resource."
+      }
+    }
+  }
+}

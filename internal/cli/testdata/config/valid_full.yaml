@@ -1,0 +1,10 @@
+input: ./bicep
+output: docs/README.md
+mode: inject
+pattern: "*.bicep"
+include-sections:
+  - resources
+  - parameters
+show-all-decorators: true
+no-title: true
+verbose: true

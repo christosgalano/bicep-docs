@@ -1,0 +1,207 @@
+name: bicep-docs
+description: Generate or verify Markdown documentation for Bicep templates with bicep-docs.
+author: christosgalano
+
+branding:
+  icon: file-text
+  color: blue
+
+inputs:
+  version:
+    description: >-
+      bicep-docs release tag to install (for example v1.9.0), or "latest".
+      When empty, the version matching the action ref is used if the action is
+      referenced by a release tag (for example @v1.9.0); otherwise the latest release is used.
+    required: false
+    default: ''
+  input:
+    description: >-
+      Bicep file or directory to document. When empty, --input is omitted so that
+      the input of a .bicep-docs.yaml/.bicep-docs.yml in the working directory is
+      used; if there is no such config file, "." is used.
+    required: false
+    default: ''
+  pattern:
+    description: Basename glob selecting the files to document when the input is a directory (passed as --pattern).
+    required: false
+    default: ''
+  args:
+    description: >-
+      Extra arguments passed to bicep-docs, split on whitespace. Quotes are not
+      interpreted and globs are not expanded, so write --pattern *.module.bicep
+      without quotes (or use the pattern input).
+    required: false
+    default: ''
+  check:
+    description: 'When "true", pass --check so the step fails if the documentation is out of date.'
+    required: false
+    default: 'false'
+  install:
+    description: 'When "false", skip the download and use the bicep-docs already available on PATH.'
+    required: false
+    default: 'true'
+  github-token:
+    description: Token used to download the release (avoids API rate limits).
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install bicep-docs
+      if: inputs.install == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+
+        case "$RUNNER_OS_NAME" in
+          Linux) os=linux ;;
+          macOS) os=darwin ;;
+          Windows) os=windows ;;
+          *) echo "::error::Unsupported runner OS: $RUNNER_OS_NAME" >&2; exit 1 ;;
+        esac
+
+        case "$RUNNER_ARCH_NAME" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          ARM) arch=arm ;;
+          *) echo "::error::Unsupported runner architecture: $RUNNER_ARCH_NAME" >&2; exit 1 ;;
+        esac
+
+        if [ "$os" = darwin ] && [ "$arch" = arm ]; then
+          echo "::error::No bicep-docs release is published for darwin/arm" >&2
+          exit 1
+        fi
+
+        ext=tar.gz
+        if [ "$os" = windows ]; then
+          ext=zip
+        fi
+        asset="bicep-docs_${os}_${arch}.${ext}"
+
+        if ! command -v gh >/dev/null 2>&1; then
+          echo "::error::The GitHub CLI (gh) is required to download bicep-docs but was not found on PATH" >&2
+          exit 1
+        fi
+
+        # An explicit version wins. When it is empty, match the action ref if it
+        # is a release tag (vX.Y.Z); otherwise use the latest release.
+        # Accept both "v1.9.0" and "1.9.0".
+        tag=""
+        if [ -z "$VERSION" ]; then
+          if [[ "$ACTION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tag="$ACTION_REF"
+          fi
+        elif [ "$VERSION" != latest ]; then
+          tag="$VERSION"
+          case "$tag" in
+            [0-9]*) tag="v$tag" ;;
+          esac
+        fi
+
+        dest="$RUNNER_TEMP/bicep-docs"
+        mkdir -p "$dest"
+
+        checksums="bicep-docs_checksums.txt"
+
+        echo "Downloading $asset (${tag:-latest})"
+        # Both files are fetched in one call so they come from the same release.
+        gh release download ${tag:+"$tag"} \
+          --repo christosgalano/bicep-docs \
+          --pattern "$asset" \
+          --pattern "$checksums" \
+          --dir "$dest" \
+          --clobber
+
+        expected="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$dest/$checksums")"
+        if [ -z "$expected" ]; then
+          echo "::error::No checksum for $asset found in $checksums" >&2
+          exit 1
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum "$dest/$asset" | awk '{ print $1 }')"
+        else
+          actual="$(shasum -a 256 "$dest/$asset" | awk '{ print $1 }')"
+        fi
+        if [ "$expected" != "$actual" ]; then
+          echo "::error::Checksum mismatch for $asset (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        echo "Checksum verified for $asset"
+        rm -f "$dest/$checksums"
+
+        if [ "$ext" = zip ]; then
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -q -o "$dest/$asset" -d "$dest"
+          else
+            7z x -y "-o$dest" "$dest/$asset" >/dev/null
+          fi
+        else
+          tar -xzf "$dest/$asset" -C "$dest"
+        fi
+        rm -f "$dest/$asset"
+
+        path_entry="$dest"
+        if [ "$os" = windows ] && command -v cygpath >/dev/null 2>&1; then
+          path_entry="$(cygpath -w "$dest")"
+        fi
+        echo "$path_entry" >> "$GITHUB_PATH"
+
+    - name: Ensure Bicep is available
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        if command -v bicep >/dev/null 2>&1; then
+          echo "Using bicep: $(command -v bicep)"
+        elif command -v az >/dev/null 2>&1; then
+          echo "Bicep CLI not found; installing it through the Azure CLI"
+          az bicep install
+        else
+          echo "::error::Neither bicep nor az (Azure CLI) was found on PATH. Install one of them before using this action." >&2
+          exit 1
+        fi
+
+    - name: Run bicep-docs
+      shell: bash
+      env:
+        INPUT: ${{ inputs.input }}
+        PATTERN: ${{ inputs.pattern }}
+        ARGS: ${{ inputs.args }}
+        CHECK: ${{ inputs.check }}
+      run: |
+        set -euo pipefail
+
+        if ! command -v bicep-docs >/dev/null 2>&1; then
+          echo "::error::bicep-docs was not found on PATH (set install: true or install it beforehand)" >&2
+          exit 1
+        fi
+
+        cmd=(bicep-docs)
+        if [ -n "$INPUT" ]; then
+          cmd+=(--input "$INPUT")
+        elif [ ! -f .bicep-docs.yaml ] && [ ! -f .bicep-docs.yml ]; then
+          # No explicit input and no config file to take it from.
+          cmd+=(--input .)
+        fi
+        if [ -n "$PATTERN" ]; then
+          cmd+=(--pattern "$PATTERN")
+        fi
+        if [ "$CHECK" = true ]; then
+          cmd+=(--check)
+        fi
+
+        # ARGS is intentionally word-split so that several flags can be given,
+        # with globbing disabled so that patterns like *.bicep stay literal.
+        set -f
+        # shellcheck disable=SC2206
+        cmd+=($ARGS)
+        set +f
+
+        "${cmd[@]}"

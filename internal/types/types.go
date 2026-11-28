@@ -7,8 +7,13 @@ package types
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 )
+
+// ErrInvalidSection is returned when a string does not name a documentation section.
+var ErrInvalidSection = errors.New("invalid section")
 
 // Metadata is a struct that contains the metadata part of a parameter, an output, or the template itself.
 // The metadata part consists of three optional fields: name, description, and export flag.
@@ -19,25 +24,100 @@ import (
 // or a metadata item (metadata description = '...').
 //
 // The export flag can be set using the @export() annotation or the metadata item (metadata __bicep_export! = true).
+//
+// Imported user-defined types and functions carry the metadata item "__bicep_imported_from!",
+// which records the template they were imported from.
 type Metadata struct {
-	Name        *string `json:"name"`
-	Description *string `json:"description"`
-	Export      *bool   `json:"__bicep_export!,omitempty"`
+	Name         *string       `json:"name"`
+	Description  *string       `json:"description"`
+	Export       *bool         `json:"__bicep_export!,omitempty"`
+	ImportedFrom *ImportedFrom `json:"__bicep_imported_from!,omitempty"`
+
+	// ResourceDerivedType is set for types derived from a resource (resourceInput<'...'> | resourceOutput<'...'>).
+	ResourceDerivedType *ResourceDerivedType `json:"__bicep_resource_derived_type!,omitempty"`
+}
+
+// ResourceDerivedType is a struct that contains the origin of a resource-derived type.
+// Source is the resource type with its API version followed by a JSON pointer into the resource body schema
+// (e.g. "Microsoft.Storage/storageAccounts@2023-05-01#properties/properties").
+// Output is true for types derived with resourceOutput<'...'> and omitted for resourceInput<'...'>.
+type ResourceDerivedType struct {
+	Source string `json:"source"`
+	Output bool   `json:"output,omitempty"`
+}
+
+// BicepType renders the resource-derived type in Bicep syntax,
+// e.g. "resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties.networkAcls".
+//
+// The JSON pointer after "#" is a path through the resource body schema:
+// "properties/<name>" is the property access ".<name>", "items" is the array item access "[*]",
+// and "additionalProperties" is the dictionary value access ".*".
+// It returns an empty string if the source cannot be translated (no path, or an unsupported schema keyword).
+func (r *ResourceDerivedType) BicepType() string {
+	if r == nil {
+		return ""
+	}
+	resource, pointer, found := strings.Cut(r.Source, "#")
+	if !found || resource == "" || pointer == "" {
+		return ""
+	}
+
+	var path strings.Builder
+	tokens := strings.Split(pointer, "/")
+	for i := 0; i < len(tokens); i++ {
+		switch tokens[i] {
+		case propertiesKeyword:
+			if i+1 >= len(tokens) {
+				return ""
+			}
+			i++
+			path.WriteString("." + tokens[i])
+		case "items":
+			path.WriteString("[*]")
+		case "additionalProperties":
+			path.WriteString(".*")
+		default:
+			return ""
+		}
+	}
+
+	keyword := "resourceInput"
+	if r.Output {
+		keyword = "resourceOutput"
+	}
+	return keyword + "<'" + resource + "'>" + path.String()
+}
+
+// ImportedFrom is a struct that contains the origin of an imported user-defined type or function.
+// SourceTemplate is the template the item was imported from (e.g. "types.bicep").
+type ImportedFrom struct {
+	SourceTemplate string `json:"sourceTemplate"`
+}
+
+// ImportedSource returns the template the item was imported from.
+// It returns an empty string if the metadata is nil or the item is not imported.
+func (m *Metadata) ImportedSource() string {
+	if m == nil || m.ImportedFrom == nil {
+		return ""
+	}
+	return m.ImportedFrom.SourceTemplate
 }
 
 // Items represents the array item type information.
 // The type field can be either a type or a $ref.
 type Items struct {
-	Type *string `json:"type"`
-	Ref  *string `json:"$ref"`
+	Type     *string   `json:"type"`
+	Ref      *string   `json:"$ref"`
+	Metadata *Metadata `json:"metadata,omitempty"`
 }
 
 // Module is a struct that contains the information about a module.
-// A module has a symbolic name, a source, an optional condition, and an optional description.
+// A module has a symbolic name, a source, an optional condition, an optional batch size, and an optional description.
 //
 // The symbolic name is the name of the module that is used to reference the module.
 // The source is either the path to the module file or the URL of the remote module.
 // The condition is the Bicep expression of a conditional deployment (module ... = if (condition) {...}).
+// BatchSize holds the argument of the @batchSize decorator of a module loop (e.g. "2").
 // The description is an optional description of the module.
 //
 // Example:
@@ -48,26 +128,44 @@ type Module struct {
 	SymbolicName string
 	Source       string
 	Condition    string
+	BatchSize    string
 	Description  string
 }
 
 // Resource is a struct that contains the information about a resource.
 // A resource has a symbolic name, a type, an optional condition,
-// optional decorators (@retryOn, @onlyIfNotExists), and an optional description.
+// an optional API version, optional decorators (@retryOn, @onlyIfNotExists, @nullIfNotFound, @batchSize), and an optional description.
 //
 // The symbolic name is the name of the resource that is used to reference the resource.
 // The type is the type of the resource (e.g. "Microsoft.Network/virtualNetworks").
+// APIVersion is the version of the resource type taken from the type string (e.g. "2023-05-01" or "v1.0").
 // The condition is the Bicep expression of a conditional deployment (resource ... = if (condition) {...}).
 // RetryOn holds the arguments of the @retryOn decorator (e.g. "['ServerError'], 3").
 // OnlyIfNotExists indicates whether the resource is annotated with @onlyIfNotExists().
+// Existing indicates whether the resource is a reference to an existing resource (declared with the existing keyword).
+// NullIfNotFound indicates whether the resource is annotated with @nullIfNotFound().
+// BatchSize holds the argument of the @batchSize decorator of a resource loop (e.g. "2").
 // The description is an optional description of the resource.
 type Resource struct {
 	SymbolicName    string
 	Type            string
+	APIVersion      string
 	Condition       string
 	RetryOn         string
 	OnlyIfNotExists bool
+	Existing        bool
+	NullIfNotFound  bool
+	BatchSize       string
 	Description     string
+}
+
+// Extension is a struct that contains the information about a Bicep extension (e.g. Microsoft Graph or Kubernetes).
+// Alias is the name the extension is declared with in the template ("extension <alias>"),
+// Provider is the extension provider (e.g. "MicrosoftGraph"), and Version is the extension version (e.g. "1.0.0").
+type Extension struct {
+	Alias    string
+	Provider string
+	Version  string
 }
 
 // ParameterStatus is an enum that represents the status of a parameter.
@@ -235,12 +333,17 @@ type Template struct {
 	FileName             string                `json:"-"`
 	Modules              []Module              `json:"-"`
 	Resources            []Resource            `json:"-"`
+	Extensions           []Extension           `json:"-"`
 	Parameters           []Parameter           `json:"-"`
 	UserDefinedDataTypes []UserDefinedDataType `json:"-"`
 	UserDefinedFunctions []UserDefinedFunction `json:"-"`
 	Variables            []Variable            `json:"-"`
 	Outputs              []Output              `json:"-"`
 	Metadata             *Metadata             `json:"metadata"`
+	// DefinitionNames maps the original name of a definition (the key under "definitions", e.g. "_1.sizeT")
+	// to the name it is displayed under (e.g. "sizeT") for the definitions whose compiler namespace was stripped.
+	// It is nil if no definition was renamed. References to definitions that are not listed keep their original name.
+	DefinitionNames map[string]string `json:"-"`
 }
 
 // Section is an enum that represents the different sections of the generated Markdown file.
@@ -251,6 +354,7 @@ const (
 	UsageSection                Section = "usage"
 	ModulesSection              Section = "modules"
 	ResourcesSection            Section = "resources"
+	ExtensionsSection           Section = "extensions"
 	ParametersSection           Section = "parameters"
 	UserDefinedDataTypesSection Section = "uddts"
 	UserDefinedFunctionsSection Section = "udfs"
@@ -258,30 +362,30 @@ const (
 	OutputsSection              Section = "outputs"
 )
 
+// propertiesKeyword is the JSON pointer token that selects a property of an object schema.
+const propertiesKeyword = "properties"
+
+// allSections lists every valid Section.
+var allSections = []Section{
+	DescriptionSection,
+	UsageSection,
+	ModulesSection,
+	ResourcesSection,
+	ExtensionsSection,
+	ParametersSection,
+	UserDefinedDataTypesSection,
+	UserDefinedFunctionsSection,
+	VariablesSection,
+	OutputsSection,
+}
+
 // ParseSectionFromString converts a string to its corresponding Section enum value.
 func ParseSectionFromString(str string) (Section, error) {
-	switch strings.ToLower(str) {
-	case "description":
-		return DescriptionSection, nil
-	case "usage":
-		return UsageSection, nil
-	case "modules":
-		return ModulesSection, nil
-	case "resources":
-		return ResourcesSection, nil
-	case "parameters":
-		return ParametersSection, nil
-	case "uddts":
-		return UserDefinedDataTypesSection, nil
-	case "udfs":
-		return UserDefinedFunctionsSection, nil
-	case "variables":
-		return VariablesSection, nil
-	case "outputs":
-		return OutputsSection, nil
-	default:
-		return "", errors.New("invalid section: \"" + str + "\"")
+	section := Section(strings.ToLower(str))
+	if !slices.Contains(allSections, section) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidSection, str)
 	}
+	return section, nil
 }
 
 // String returns the string representation of a Section.

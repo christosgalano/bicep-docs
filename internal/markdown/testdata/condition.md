@@ -15,8 +15,6 @@ module reference_name 'path_to_module | container_registry_reference' = {
 }
 ```
 
-> Note: In the default values, strings enclosed in square brackets (e.g. '[resourceGroup().location]' or '[__bicep.function_name(args...)']) represent function calls or references.
-
 ## Modules
 
 | Symbolic Name | Source | Condition | Description |
@@ -26,7 +24,7 @@ module reference_name 'path_to_module | container_registry_reference' = {
 
 ## Resources
 
-| Symbolic Name | Type | Condition | Description |
-| --- | --- | --- | --- |
-| conditional_resource | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | `deploy \|\| force` | This is a conditional resource. |
-| plain_resource | [Microsoft.Web/serverfarms](https://learn.microsoft.com/en-us/azure/templates/microsoft.web/serverfarms) |  | This is a plain resource. |
+| Symbolic Name | Type | API Version | Condition | Description |
+| --- | --- | --- | --- | --- |
+| conditional_resource | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | 2023-01-01 | `deploy \|\| force` | This is a conditional resource. |
+| plain_resource | [Microsoft.Web/serverfarms](https://learn.microsoft.com/en-us/azure/templates/microsoft.web/serverfarms) | 2022-09-01 |  | This is a plain resource. |

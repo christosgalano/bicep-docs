@@ -4,72 +4,48 @@ Package markdown provides functionality to create a Markdown file from a Bicep t
 package markdown
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/christosgalano/bicep-docs/internal/types"
 )
 
-// CreateFile creates or updates a file with the specified filename using the provided template.
-// If the file already exists and its content matches the generated Markdown string, no changes are made.
-// If the file does not exist or its content differs from the generated Markdown string, the file is created or updated accordingly.
-// The verbose parameter controls whether informational messages are printed to stdout.
-// The sections parameter specifies the sections to include in the generated Markdown string.
-// The showAllDecorators parameter controls whether to include all decorator columns in the output.
-// Returns an error if any operation fails.
-func CreateFile(filename string, template *types.Template, verbose bool, sections []types.Section, showAllDecorators bool) error { //nolint:gocyclo // This function is complex by design.
-	// Check if template is nil
-	if template == nil {
-		return fmt.Errorf("invalid template (nil)")
-	}
+// ErrNilTemplate is returned when a nil template is passed for rendering.
+var ErrNilTemplate = errors.New("invalid template (nil)")
 
-	// Check if file exists and is not a directory
-	fileExists, err := checkFileExists(filename)
+// CreateFile creates or updates a file with the specified filename using the provided template.
+// How the generated Markdown is combined with existing content is controlled by opts.Mode
+// (see renderOutput): replace overwrites, inject only touches the region between the markers.
+// If the resulting content equals the current file content, no changes are made.
+// The options control verbosity, the sections to include, the decorator columns and the top-level title.
+// A nil opts is treated as the zero Options.
+// Returns an error if any operation fails; on malformed markers the file is left untouched.
+func CreateFile(filename string, template *types.Template, opts *types.Options) error {
+	if opts == nil {
+		opts = &types.Options{}
+	}
+	output, fileExists, changed, err := render(filename, template, opts)
 	if err != nil {
 		return err
 	}
 
-	// Read file content if it exists
-	fileContent := ""
-	if fileExists {
-		fileContent, err = readFileContent(filename)
-		if err != nil {
-			return err
-		}
-	}
-
-	// Build Markdown string
-	var builder strings.Builder
-	builder.Grow(estimateMarkdownSize(template, sections))
-	if err := buildMarkdownString(&builder, template, sections, showAllDecorators); err != nil {
-		return fmt.Errorf("failed to build Markdown string: %w", err)
-	}
-	markdownString := builder.String()
-
 	// Check if file needs to be updated
-	if fileExists && fileContent == markdownString {
-		if verbose {
+	if !changed {
+		if opts.Verbose {
 			fmt.Printf("No changes to %s\n", filename)
 		}
 		return nil
 	}
 
-	// Create/Truncate file
-	file, err := os.Create(filename)
-	if err != nil {
-		return fmt.Errorf("failed to create file: %w", err)
-	}
-	defer file.Close()
-
-	// Write to file the Markdown string
-	_, err = file.WriteString(markdownString)
-	if err != nil {
-		return fmt.Errorf("failed to write to file: %w", err)
+	if err := writeFile(filename, output); err != nil {
+		return err
 	}
 
 	// Print message to stdout
-	if verbose {
+	if opts.Verbose {
 		if fileExists {
 			fmt.Printf("Updated %s\n", filename)
 		} else {
@@ -80,15 +56,84 @@ func CreateFile(filename string, template *types.Template, verbose bool, section
 	return nil
 }
 
-func buildMarkdownString(builder *strings.Builder, template *types.Template, sections []types.Section, showAllDecorators bool) error {
-	// Template metadata
-	var title *string
-	if template.Metadata == nil || template.Metadata.Name == nil || *template.Metadata.Name == "" {
-		title = &template.FileName
-	} else {
-		title = template.Metadata.Name
+// Render computes the exact content CreateFile would write to filename, without writing anything.
+// It honours the same options as CreateFile (mode, title, sections, decorators).
+// The changed result is true when filename is missing or its current content differs from the returned content.
+// A nil opts is treated as the zero Options.
+// Returns an error if the template is nil, the file cannot be read or the existing markers are malformed.
+func Render(filename string, template *types.Template, opts *types.Options) (content string, changed bool, err error) {
+	if opts == nil {
+		opts = &types.Options{}
 	}
-	fmt.Fprintf(builder, "# %s\n\n", *title)
+	content, _, changed, err = render(filename, template, opts)
+	return content, changed, err
+}
+
+// render is the shared implementation of CreateFile and Render; it additionally reports whether the file exists.
+// The opts must not be nil.
+func render(filename string, template *types.Template, opts *types.Options) (output string, fileExists, changed bool, err error) {
+	if template == nil {
+		return "", false, false, ErrNilTemplate
+	}
+
+	// Read the existing file, if any
+	fileExists, fileContent, err := readExisting(filename)
+	if err != nil {
+		return "", false, false, err
+	}
+
+	// Build Markdown string
+	var builder strings.Builder
+	builder.Grow(estimateMarkdownSize(template, opts.Sections))
+	if err := buildMarkdownString(&builder, template, opts); err != nil {
+		return "", false, false, fmt.Errorf("failed to build Markdown string: %w", err)
+	}
+
+	// Combine the generated Markdown with the existing content
+	output, err = renderOutput(fileContent, fileExists, builder.String(), opts.Mode)
+	if err != nil {
+		return "", false, false, fmt.Errorf("%s: %w", filename, err)
+	}
+
+	return output, fileExists, !fileExists || fileContent != output, nil
+}
+
+// readExisting reports whether filename exists (and is not a directory) and returns its content.
+func readExisting(filename string) (exists bool, content string, err error) {
+	exists, err = checkFileExists(filename)
+	if err != nil || !exists {
+		return false, "", err
+	}
+	content, err = readFileContent(filename)
+	if err != nil {
+		return false, "", err
+	}
+	return true, content, nil
+}
+
+// writeFile creates or truncates filename and writes content to it.
+func writeFile(filename, content string) error {
+	file, err := os.Create(filename)
+	if err != nil {
+		return fmt.Errorf("failed to create file: %w", err)
+	}
+	defer file.Close()
+
+	if _, err = file.WriteString(content); err != nil {
+		return fmt.Errorf("failed to write to file: %w", err)
+	}
+	return nil
+}
+
+func buildMarkdownString(builder *strings.Builder, template *types.Template, opts *types.Options) error {
+	// Template metadata
+	if !opts.NoTitle {
+		title := titlePath(template.FileName, opts.TitleBase)
+		if template.Metadata != nil && template.Metadata.Name != nil && *template.Metadata.Name != "" {
+			title = *template.Metadata.Name
+		}
+		fmt.Fprintf(builder, "# %s\n\n", title)
+	}
 
 	// Create a mapping between the section enum and the corresponding markdown function
 	// Each function will be called in turn to generate a specific section of the markdown file.
@@ -106,6 +151,9 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, sec
 		types.ResourcesSection: func(t *types.Template, _ bool) (string, error) {
 			return generateResourcesSection(t)
 		},
+		types.ExtensionsSection: func(t *types.Template, _ bool) (string, error) {
+			return generateExtensionsSection(t)
+		},
 		types.ParametersSection:           generateParametersSection,
 		types.UserDefinedDataTypesSection: generateUserDefinedDataTypesSection,
 		types.UserDefinedFunctionsSection: generateUserDefinedFunctionsSection,
@@ -114,9 +162,9 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, sec
 	}
 
 	// Iterate over the sections slice and call the corresponding function for each section
-	for _, section := range sections {
+	for _, section := range opts.Sections {
 		if function, ok := sectionMarkdownFunctions[section]; ok {
-			sectionContent, err := function(template, showAllDecorators)
+			sectionContent, err := function(template, opts.ShowAllDecorators)
 			if err != nil {
 				return err
 			}
@@ -137,6 +185,31 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, sec
 	return nil
 }
 
+// titlePath returns the path of the Bicep file as shown in the title, always with forward slashes: relative to
+// base when base is set, so that the title does not depend on the working directory, and as given otherwise
+// (or when no relative path can be computed).
+func titlePath(fileName, base string) string {
+	// Forward slashes keep titles identical across operating systems (e.g. --check on Linux CI
+	// against documentation generated on Windows).
+	fallback := filepath.ToSlash(fileName)
+	if base == "" {
+		return fallback
+	}
+	absFile, err := filepath.Abs(fileName)
+	if err != nil {
+		return fallback
+	}
+	absBase, err := filepath.Abs(base)
+	if err != nil {
+		return fallback
+	}
+	rel, err := filepath.Rel(absBase, absFile)
+	if err != nil {
+		return fallback
+	}
+	return filepath.ToSlash(rel)
+}
+
 // estimateMarkdownSize estimates the size of the markdown file based on the template content and sections.
 //
 //nolint:mnd,gocyclo // This function does some estimations based on the template content.
@@ -155,6 +228,8 @@ func estimateMarkdownSize(template *types.Template, sections []types.Section) in
 			baseSize += len(template.Modules) * 100 // Estimate 100 characters per module
 		case types.ResourcesSection:
 			baseSize += len(template.Resources) * 150 // Estimate 150 characters per resource
+		case types.ExtensionsSection:
+			baseSize += len(template.Extensions) * 50 // Estimate 50 characters per extension
 		case types.ParametersSection:
 			baseSize += len(template.Parameters) * 50 // Estimate 50 characters per parameter
 		case types.UserDefinedDataTypesSection:
