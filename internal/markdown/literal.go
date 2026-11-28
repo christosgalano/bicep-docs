@@ -23,6 +23,16 @@ var (
 	// Matches the compiler namespace prefix of user-defined function calls (e.g. "__bicep.fn(").
 	bicepFunctionNamespaceRegex = regexp.MustCompile(`\b__bicep\.`)
 
+	// Matches a call to a function that exists in ARM templates but is rejected by Bicep, which has operators
+	// or literals for them (if, equals, not, and, or, add, ..., true(), createArray, createObject) or no such function (float, lambda).
+	armOnlyFunctionRegex = regexp.MustCompile(
+		`\b(?:if|equals|not|and|or|add|sub|mul|div|mod|less|lessOrEquals|greater|greaterOrEquals|coalesce|true|false|null|createArray|createObject|float|lambda)\(`,
+	)
+
+	// Matches what makes the body of an ARM string literal differ from the same Bicep string literal:
+	// backslashes and raw line breaks (Bicep escapes them), "{{" and "}}" (format escapes) and "${" (Bicep interpolation).
+	armUnsafeLiteralRegex = regexp.MustCompile(`[\\\n\r]|\{\{|\}\}|\$\{`)
+
 	// Escapes the characters that are special inside a single-quoted Bicep string.
 	bicepStringEscaper = strings.NewReplacer(
 		`\`, `\\`,
@@ -32,13 +42,17 @@ var (
 		"\t", `\t`,
 		"${", `\${`,
 	)
+
+	// Bicep object keys that are literals, and therefore cannot be written as bare identifiers.
+	bicepLiteralKeys = map[string]struct{}{"true": {}, "false": {}, nullLiteral: {}}
 )
 
 // toBicepLiteral renders a decoded JSON value in Bicep syntax.
 // The indent argument is the nesting level at which the literal is placed; nested lines of arrays
 // and objects are indented by two spaces per level.
 // Strings that are ARM expressions (e.g. "[resourceGroup().location]") are rendered as raw Bicep expressions,
-// with parameters('x') and variables('x') replaced by the bare symbol x.
+// with parameters('x') and variables('x') replaced by the bare symbol x, as long as the result is valid Bicep
+// (see armToBicep); otherwise they are rendered as the quoted ARM string.
 func toBicepLiteral(v any, indent int) string {
 	switch val := v.(type) {
 	case nil:
@@ -87,14 +101,84 @@ func isARMExpression(s string) bool {
 	return len(s) >= 2 && strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") && !strings.HasPrefix(s, "[[")
 }
 
+// armToBicep converts an ARM template expression (including the square brackets) to a Bicep expression.
+// The conversion only succeeds (ok is true) for expressions that are valid Bicep as they are, apart from the
+// parameters()/variables() references and the user-defined function namespace: it fails if the expression
+// calls an ARM-only function (see armOnlyFunctionRegex) or has a string literal that Bicep reads differently.
+func armToBicep(s string) (expression string, ok bool) {
+	expression = armReferenceRegex.ReplaceAllString(s[1:len(s)-1], "$1")
+	expression = bicepFunctionNamespaceRegex.ReplaceAllString(expression, "")
+
+	code, ok := armCode(expression)
+	if !ok || armOnlyFunctionRegex.MatchString(code) {
+		return "", false
+	}
+	return expression, true
+}
+
+// armCode returns expression with every string literal replaced by an empty one, so that only code is left to inspect.
+// It reports false if a string literal is unterminated, has the ” escape or has a body that Bicep reads differently.
+func armCode(expression string) (code string, ok bool) {
+	var sb strings.Builder
+	for i := 0; i < len(expression); i++ {
+		if expression[i] != '\'' {
+			sb.WriteByte(expression[i])
+			continue
+		}
+		body, _, found := strings.Cut(expression[i+1:], "'")
+		end := i + 1 + len(body) // Index of the closing quote.
+		if !found || strings.HasPrefix(expression[end+1:], "'") || armUnsafeLiteralRegex.MatchString(body) {
+			return "", false
+		}
+		sb.WriteString("''")
+		i = end
+	}
+	return sb.String(), true
+}
+
+// isBicepConvertible reports whether the string is rendered as a Bicep expression or plain literal,
+// that is, it is not an ARM expression that armToBicep cannot convert.
+func isBicepConvertible(s string) bool {
+	if !isARMExpression(s) {
+		return true
+	}
+	_, ok := armToBicep(s)
+	return ok
+}
+
+// hasUnconvertibleExpression reports whether rendering v with toBicepLiteral leaves an ARM expression
+// as a quoted string, because it cannot be converted to Bicep.
+func hasUnconvertibleExpression(v any) bool {
+	switch val := v.(type) {
+	case string:
+		return !isBicepConvertible(val)
+	case []any:
+		for _, item := range val {
+			if hasUnconvertibleExpression(item) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, item := range val {
+			if hasUnconvertibleExpression(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // bicepString renders a string as a Bicep expression or as a single-quoted Bicep string literal.
+// ARM expressions that cannot be converted to Bicep are rendered as the quoted ARM string, brackets included.
 func bicepString(s string) string {
 	if isARMExpression(s) {
-		expression := armReferenceRegex.ReplaceAllString(s[1:len(s)-1], "$1")
-		return bicepFunctionNamespaceRegex.ReplaceAllString(expression, "")
+		if expression, ok := armToBicep(s); ok {
+			return expression
+		}
 	}
-	// A leading "[[" is the ARM escape for a literal "[".
-	if strings.HasPrefix(s, "[[") {
+	// A leading "[[" is the ARM escape for a literal "[", but only when the string also ends with "]":
+	// otherwise the string is not an expression and the brackets are literal.
+	if strings.HasPrefix(s, "[[") && strings.HasSuffix(s, "]") {
 		s = s[1:]
 	}
 	return "'" + bicepStringEscaper.Replace(s) + "'"
@@ -142,9 +226,10 @@ func bicepObject(object map[string]any, indent int) string {
 	return sb.String()
 }
 
-// bicepKey renders an object key, quoting it unless it is a valid Bicep identifier.
+// bicepKey renders an object key, quoting it unless it is a valid Bicep identifier
+// that is not a literal (true, false, null), which Bicep rejects as bare keys.
 func bicepKey(key string) string {
-	if identifierRegex.MatchString(key) {
+	if _, literal := bicepLiteralKeys[key]; !literal && identifierRegex.MatchString(key) {
 		return key
 	}
 	return "'" + bicepStringEscaper.Replace(key) + "'"

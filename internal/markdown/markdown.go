@@ -29,6 +29,9 @@ const (
 	graphBetaVersion = "beta"            // Beta API version of Microsoft Graph, which is also the name of its reference view.
 
 	usageParamsIndent = 2 // Nesting level of the parameters inside the module block of the usage example.
+
+	// Note appended to the usage example when a default value is shown as a quoted ARM expression.
+	usageFallbackNote = "> Note: Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax."
 )
 
 // graphViews maps a Microsoft Graph API version to the view of the Microsoft Graph Bicep reference.
@@ -772,7 +775,8 @@ func generateVariablesSection(template *types.Template, showAllDecorators bool) 
 // generateUsageSection generates the usage section for the Bicep module.
 // It takes a pointer to a types.Template object as input and returns a string containing the generated usage section.
 // The usage section includes a basic example of how to use the Bicep module, including both required and optional parameters.
-// The default values of the optional parameters are rendered in Bicep syntax (see toBicepLiteral).
+// The default values of the optional parameters are rendered in Bicep syntax (see toBicepLiteral);
+// if any of them is an ARM expression that cannot be converted, usageFallbackNote follows the code block.
 func generateUsageSection(template *types.Template) (string, error) {
 	var builder strings.Builder
 
@@ -793,15 +797,21 @@ func generateUsageSection(template *types.Template) (string, error) {
 
 	// Optional parameters (with a default value).
 	builder.WriteString("\n    // Optional parameters\n")
+	hasFallback := false
 	for _, parameter := range template.Parameters {
 		if parameter.IsRequired() {
 			continue
 		}
+		hasFallback = hasFallback || hasUnconvertibleExpression(parameter.DefaultValue)
 		builder.WriteString(fmt.Sprintf("    %s: %s\n", parameter.Name, toBicepLiteral(parameter.DefaultValue, usageParamsIndent)))
 	}
 	builder.WriteString("  }\n")
 	builder.WriteString("}\n")
 	builder.WriteString("```\n")
+
+	if hasFallback {
+		builder.WriteString("\n" + usageFallbackNote + "\n")
+	}
 
 	return builder.String(), nil
 }

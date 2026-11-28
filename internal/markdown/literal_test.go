@@ -31,6 +31,32 @@ func Test_toBicepLiteral(t *testing.T) {
 		{name: "expression_bicep_function", value: "[__bicep.fn(1)]", want: "fn(1)"},
 		{name: "expression_nested_bicep_function", value: "[concat(__bicep.pfx(parameters('n')), 'x')]", want: "concat(pfx(n), 'x')"},
 		{name: "escaped_bracket_literal", value: "[[foo]", want: "'[foo]'"},
+		{name: "double_bracket_without_closing_is_kept", value: "[[x", want: "'[[x'"},
+		{name: "double_bracket_only", value: "[[", want: "'[['"},
+		{name: "double_bracket_empty_pair", value: "[[]", want: "'[]'"},
+		{name: "expression_format_ref_safe", value: "[format('{0}-x', parameters('p'))]", want: "format('{0}-x', p)"},
+		{name: "expression_concat_safe", value: "[concat('a', 'b')]", want: "concat('a', 'b')"},
+		{name: "expression_concat_empty_literal_safe", value: "[concat('', parameters('a'))]", want: "concat('', a)"},
+		{name: "expression_unique_string_safe", value: "[uniqueString(resourceGroup().id)]", want: "uniqueString(resourceGroup().id)"},
+		{name: "expression_denylisted_name_inside_literal_safe", value: "[format('use if(x)')]", want: "format('use if(x)')"},
+		{name: "expression_similar_function_names_safe", value: "[notify(parameters('a'))]", want: "notify(a)"},
+		{
+			name:  "expression_if_falls_back",
+			value: "[if(empty(parameters('q')), 'a', 'b')]",
+			want:  `'[if(empty(parameters(\'q\')), \'a\', \'b\')]'`,
+		},
+		{name: "expression_not_empty_falls_back", value: "[not(empty(parameters('q')))]", want: `'[not(empty(parameters(\'q\')))]'`},
+		{name: "expression_and_falls_back", value: "[and(parameters('a'), true())]", want: `'[and(parameters(\'a\'), true())]'`},
+		{name: "expression_add_falls_back", value: "[add(length(parameters('q')), 1)]", want: `'[add(length(parameters(\'q\')), 1)]'`},
+		{name: "expression_coalesce_falls_back", value: "[coalesce(parameters('q'), 'x')]", want: `'[coalesce(parameters(\'q\'), \'x\')]'`},
+		{name: "expression_true_call_falls_back", value: "[true()]", want: `'[true()]'`},
+		{name: "expression_nested_denylisted_falls_back", value: "[concat('a', string(equals(1, 2)))]", want: `'[concat(\'a\', string(equals(1, 2)))]'`},
+		{name: "expression_format_escaped_quote_falls_back", value: "[format('it''s {0}', parameters('q'))]", want: `'[format(\'it\'\'s {0}\', parameters(\'q\'))]'`},
+		{name: "expression_format_backslash_falls_back", value: `[format('a\b')]`, want: `'[format(\'a\\b\')]'`},
+		{name: "expression_format_newline_falls_back", value: "[format('a\nb')]", want: `'[format(\'a\nb\')]'`},
+		{name: "expression_format_braces_falls_back", value: "[format('{{{0}}}', 'x')]", want: `'[format(\'{{{0}}}\', \'x\')]'`},
+		{name: "expression_interpolation_literal_falls_back", value: "[concat('${x}')]", want: `'[concat(\'\${x}\')]'`},
+		{name: "expression_unterminated_literal_falls_back", value: "[concat('a)]", want: `'[concat(\'a)]'`},
 		{name: "bracket_without_closing", value: "[foo", want: "'[foo'"},
 		{name: "int", value: 3, want: "3"},
 		{name: "int64", value: int64(-7), want: "-7"},
@@ -51,6 +77,7 @@ func Test_toBicepLiteral(t *testing.T) {
 			want:  "{\n  outer: {\n    inner: [\n      'v'\n    ]\n  }\n}",
 		},
 		{name: "non_identifier_key", value: map[string]any{"my-key": 1, "9lives": 2, "ok_1": 3}, want: "{\n  '9lives': 2\n  'my-key': 1\n  ok_1: 3\n}"},
+		{name: "keyword_keys_are_quoted", value: map[string]any{"true": 1, "false": 2, "null": 3, "if": 4}, want: "{\n  'false': 2\n  if: 4\n  'null': 3\n  'true': 1\n}"},
 		{name: "non_identifier_key_with_quote", value: map[string]any{"it's": 1}, want: "{\n  'it\\'s': 1\n}"},
 		{name: "expression_in_object", value: map[string]any{"loc": "[parameters('l')]"}, want: "{\n  loc: l\n}"},
 		{name: "indented_object", value: map[string]any{"a": []any{"x"}}, indent: 2, want: "{\n      a: [\n        'x'\n      ]\n    }"},
@@ -115,9 +142,26 @@ func Test_generateUsageSection(t *testing.T) {
 			wantContains: []string{"    opt: null\n"},
 		},
 		{
-			name:       "no_square_bracket_footnote",
-			parameters: []types.Parameter{{Name: "a", Type: "string", DefaultValue: "x"}},
+			name:       "no_note_without_fallback",
+			parameters: []types.Parameter{{Name: "a", Type: "string", DefaultValue: "x"}, {Name: "b", Type: "string", DefaultValue: "[resourceGroup().location]"}},
 			wantAbsent: []string{"Note:", "square brackets"},
+		},
+		{
+			name:         "fallback_expression_is_quoted_and_noted",
+			parameters:   []types.Parameter{{Name: "a", Type: "bool", DefaultValue: "[not(empty(parameters('x')))]"}},
+			wantContains: []string{"    a: '[not(empty(parameters(\\'x\\')))]'\n", usageFallbackNote},
+		},
+		{
+			name: "fallback_nested_in_object_is_noted",
+			parameters: []types.Parameter{
+				{Name: "o", Type: "object", DefaultValue: map[string]any{"k": []any{"[add(1, 2)]"}}},
+			},
+			wantContains: []string{"        '[add(1, 2)]'\n", usageFallbackNote},
+		},
+		{
+			name:         "note_follows_code_fence",
+			parameters:   []types.Parameter{{Name: "a", Type: "int", DefaultValue: "[add(1, 2)]"}},
+			wantContains: []string{"```\n\n> Note: Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax.\n"},
 		},
 	}
 
@@ -137,8 +181,8 @@ func Test_generateUsageSection(t *testing.T) {
 					t.Errorf("output unexpectedly contains %q:\n%s", absent, got)
 				}
 			}
-			if !strings.HasSuffix(got, "```\n") {
-				t.Errorf("output must end with the code fence, got:\n%s", got)
+			if !strings.Contains(got, "```\n") {
+				t.Errorf("output must contain the closing code fence, got:\n%s", got)
 			}
 		})
 	}
