@@ -48,4 +48,6 @@ type Options struct {
 	Mode Mode
 	// NoTitle omits the top-level "# <name>" heading.
 	NoTitle bool
+	// Check reports files that are missing or out of date instead of writing them.
+	Check bool
 }

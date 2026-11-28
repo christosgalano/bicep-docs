@@ -22,6 +22,7 @@ var (
 	showAllDecorators bool
 	mode              string
 	noTitle           bool
+	check             bool
 )
 
 // CLI variables.
@@ -59,21 +60,30 @@ Markers (must appear exactly once each, BEGIN before END):
 Malformed markers are reported as an error and the file is left untouched.
 Use --no-title to omit the top-level "# <name>" heading from the generated documentation.
 
+Use --check to verify that the documentation is up to date without writing anything: every
+out-of-date or missing file is listed on stderr and the exit code is 1 (useful in CI).
+
 Azure CLI or Bicep CLI need to be installed.
 `,
 	//revive:disable:unused-parameter
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := GenerateDocs(input, output, types.Options{
-			Verbose:           verbose,
-			Sections:          sections,
-			ShowAllDecorators: showAllDecorators,
-			Mode:              parsedMode,
-			NoTitle:           noTitle,
-		}); err != nil {
+		if err := GenerateDocs(input, output, currentOptions()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	},
+}
+
+// currentOptions assembles the generation options from the parsed CLI flags.
+func currentOptions() types.Options {
+	return types.Options{
+		Verbose:           verbose,
+		Sections:          sections,
+		ShowAllDecorators: showAllDecorators,
+		Mode:              parsedMode,
+		NoTitle:           noTitle,
+		Check:             check,
+	}
 }
 
 // Execute executes the root command.
@@ -159,6 +169,14 @@ func init() {
 		"no-title",
 		false,
 		"omit the top-level title (# <name>) from the generated documentation",
+	)
+
+	// check - optional
+	rootCmd.Flags().BoolVar(
+		&check,
+		"check",
+		false,
+		"do not write anything; exit with code 1 and list the files that are missing or out of date",
 	)
 
 	rootCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
