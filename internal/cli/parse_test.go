@@ -64,6 +64,7 @@ func Test_computeSectionDifference(t *testing.T) {
 			excludeSections: "description,usage,modules",
 			expectedResult: []types.Section{
 				types.ResourcesSection,
+				types.ExtensionsSection,
 				types.ParametersSection,
 				types.UserDefinedDataTypesSection,
 				types.UserDefinedFunctionsSection,

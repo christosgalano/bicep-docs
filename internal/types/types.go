@@ -7,8 +7,12 @@ package types
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
+
+// ErrInvalidSection is returned when a string does not name a documentation section.
+var ErrInvalidSection = errors.New("invalid section")
 
 // Metadata is a struct that contains the metadata part of a parameter, an output, or the template itself.
 // The metadata part consists of three optional fields: name, description, and export flag.
@@ -152,6 +156,15 @@ type Resource struct {
 	NullIfNotFound  bool
 	BatchSize       string
 	Description     string
+}
+
+// Extension is a struct that contains the information about a Bicep extension (e.g. Microsoft Graph or Kubernetes).
+// Alias is the name the extension is declared with in the template ("extension <alias>"),
+// Provider is the extension provider (e.g. "MicrosoftGraph"), and Version is the extension version (e.g. "1.0.0").
+type Extension struct {
+	Alias    string
+	Provider string
+	Version  string
 }
 
 // ParameterStatus is an enum that represents the status of a parameter.
@@ -319,6 +332,7 @@ type Template struct {
 	FileName             string                `json:"-"`
 	Modules              []Module              `json:"-"`
 	Resources            []Resource            `json:"-"`
+	Extensions           []Extension           `json:"-"`
 	Parameters           []Parameter           `json:"-"`
 	UserDefinedDataTypes []UserDefinedDataType `json:"-"`
 	UserDefinedFunctions []UserDefinedFunction `json:"-"`
@@ -335,6 +349,7 @@ const (
 	UsageSection                Section = "usage"
 	ModulesSection              Section = "modules"
 	ResourcesSection            Section = "resources"
+	ExtensionsSection           Section = "extensions"
 	ParametersSection           Section = "parameters"
 	UserDefinedDataTypesSection Section = "uddts"
 	UserDefinedFunctionsSection Section = "udfs"
@@ -353,6 +368,8 @@ func ParseSectionFromString(str string) (Section, error) {
 		return ModulesSection, nil
 	case "resources":
 		return ResourcesSection, nil
+	case "extensions":
+		return ExtensionsSection, nil
 	case "parameters":
 		return ParametersSection, nil
 	case "uddts":
@@ -364,7 +381,7 @@ func ParseSectionFromString(str string) (Section, error) {
 	case "outputs":
 		return OutputsSection, nil
 	default:
-		return "", errors.New("invalid section: \"" + str + "\"")
+		return "", fmt.Errorf("%w: %q", ErrInvalidSection, str)
 	}
 }
 

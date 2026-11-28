@@ -25,8 +25,14 @@ const (
 	conditionHeader = "Condition"  // Header of the conditional-deployment column in the modules/resources tables.
 	batchSizeHeader = "Batch Size" // Header of the @batchSize column in the modules/resources tables.
 
+	graphNamespace   = "Microsoft.Graph" // Resource type namespace of the Microsoft Graph extension.
+	graphBetaVersion = "beta"            // Beta API version of Microsoft Graph, which is also the name of its reference view.
+
 	usageParamsIndent = 2 // Nesting level of the parameters inside the module block of the usage example.
 )
+
+// graphViews maps a Microsoft Graph API version to the view of the Microsoft Graph Bicep reference.
+var graphViews = map[string]string{"v1.0": "1.0", graphBetaVersion: graphBetaVersion}
 
 // String returns the string representation of the HeaderType.
 func (h HeaderType) String() string {
@@ -255,7 +261,7 @@ func generateResourcesSection(template *types.Template) (string, error) {
 // resourceRow builds the markdown table row of a single resource.
 // The API version, condition, decorator, existing, and batch size columns are included only when the corresponding flag is set in cols.
 func resourceRow(resource *types.Resource, cols resourceColumns) []string {
-	typeLink := fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
+	typeLink := resourceTypeLink(resource)
 	description := strings.ReplaceAll(resource.Description, "\r\n", "\n")
 	description = strings.ReplaceAll(description, "\n", "<br>")
 
@@ -282,6 +288,42 @@ func resourceRow(resource *types.Resource, cols resourceColumns) []string {
 		row = append(row, resource.BatchSize)
 	}
 	return append(row, description)
+}
+
+// resourceTypeLink renders the type of a resource as a link to its reference documentation.
+// ARM resource types link to the Azure resource reference, Microsoft Graph types to the Microsoft Graph Bicep reference
+// (the view depends on the API version, "v1.0" or "beta").
+// Types of other extensions, which have no documentation URL pattern, are rendered as plain text.
+func resourceTypeLink(resource *types.Resource) string {
+	namespace, _, _ := strings.Cut(resource.Type, "/")
+	if !strings.Contains(namespace, ".") {
+		return resource.Type
+	}
+	if !strings.EqualFold(namespace, graphNamespace) {
+		return fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
+	}
+
+	view, ok := graphViews[resource.APIVersion]
+	if !ok {
+		return resource.Type
+	}
+	name := resource.Type[strings.LastIndex(resource.Type, "/")+1:]
+	return fmt.Sprintf("[%s](https://learn.microsoft.com/graph/templates/bicep/reference/%s?view=graph-bicep-%s)", resource.Type, strings.ToLower(name), view)
+}
+
+// generateExtensionsSection converts a template's extensions into a markdown table.
+// If the template has no extensions, it returns an empty string.
+// The table headers are "Alias", "Provider", and "Version".
+func generateExtensionsSection(template *types.Template) (string, error) {
+	if len(template.Extensions) == 0 {
+		return "", nil
+	}
+
+	rows := make([][]string, len(template.Extensions))
+	for i, extension := range template.Extensions {
+		rows[i] = []string{extension.Alias, extension.Provider, extension.Version}
+	}
+	return NewMarkdownTable("Extensions", H2, []string{"Alias", "Provider", "Version"}, rows).String(), nil
 }
 
 // yesOrEmpty renders a boolean flag as "Yes" when set and as an empty cell otherwise.

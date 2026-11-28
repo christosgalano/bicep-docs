@@ -27,4 +27,4 @@ module reference_name 'path_to_module | container_registry_reference' = {
 | Symbolic Name | Type | API Version | Batch Size | Description |
 | --- | --- | --- | --- | --- |
 | batch_resource | [Microsoft.Storage/storageAccounts](https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts) | 2023-05-01 | 1 | This is a resource loop with a batch size. |
-| graph_group | [Microsoft.Graph/groups](https://learn.microsoft.com/en-us/azure/templates/microsoft.graph/groups) | v1.0 |  | This is an extension resource. |
+| graph_group | [Microsoft.Graph/groups](https://learn.microsoft.com/graph/templates/bicep/reference/groups?view=graph-bicep-1.0) | v1.0 |  | This is an extension resource. |

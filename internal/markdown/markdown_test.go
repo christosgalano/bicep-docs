@@ -73,7 +73,7 @@ func Test_generateResourcesSection(t *testing.T) {
 			wantHeader: "| Symbolic Name | Type | API Version | Description |",
 			wantRows: []string{
 				"| sa | " + storageLink + " | 2023-05-01 | Storage. |",
-				"| grp | [Microsoft.Graph/groups](https://learn.microsoft.com/en-us/azure/templates/microsoft.graph/groups) | v1.0 | Group. |",
+				"| grp | [Microsoft.Graph/groups](https://learn.microsoft.com/graph/templates/bicep/reference/groups?view=graph-bicep-1.0) | v1.0 | Group. |",
 				"| noversion | [Microsoft.Web/serverfarms](https://learn.microsoft.com/en-us/azure/templates/microsoft.web/serverfarms) |  | No version. |",
 			},
 			wantNoHeader: []string{"Batch Size"},
@@ -383,5 +383,82 @@ func Test_extractType_resourceDerived(t *testing.T) {
 				t.Errorf("extractType() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func Test_resourceTypeLink(t *testing.T) {
+	const graph = "https://learn.microsoft.com/graph/templates/bicep/reference/"
+	tests := []struct {
+		name     string
+		resource types.Resource
+		want     string
+	}{
+		{name: "arm_type", resource: types.Resource{Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-05-01"}, want: storageLink},
+		{name: "arm_type_without_api_version", resource: types.Resource{Type: "Microsoft.Storage/storageAccounts"}, want: storageLink},
+		{
+			name:     "graph_v1",
+			resource: types.Resource{Type: "Microsoft.Graph/groups", APIVersion: "v1.0"},
+			want:     "[Microsoft.Graph/groups](" + graph + "groups?view=graph-bicep-1.0)",
+		},
+		{
+			name:     "graph_beta",
+			resource: types.Resource{Type: "Microsoft.Graph/groups", APIVersion: "beta"},
+			want:     "[Microsoft.Graph/groups](" + graph + "groups?view=graph-bicep-beta)",
+		},
+		{
+			name:     "graph_child_type",
+			resource: types.Resource{Type: "Microsoft.Graph/applications/federatedIdentityCredentials", APIVersion: "v1.0"},
+			want:     "[Microsoft.Graph/applications/federatedIdentityCredentials](" + graph + "federatedidentitycredentials?view=graph-bicep-1.0)",
+		},
+		{name: "graph_unknown_api_version", resource: types.Resource{Type: "Microsoft.Graph/groups", APIVersion: "v2"}, want: "Microsoft.Graph/groups"},
+		{name: "graph_missing_api_version", resource: types.Resource{Type: "Microsoft.Graph/groups"}, want: "Microsoft.Graph/groups"},
+		{name: "kubernetes_extension_type", resource: types.Resource{Type: "core/Pod", APIVersion: "v1"}, want: "core/Pod"},
+		{name: "type_without_namespace", resource: types.Resource{Type: "widgets"}, want: "widgets"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := resourceTypeLink(&tt.resource); got != tt.want {
+				t.Errorf("resourceTypeLink() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func Test_generateExtensionsSection(t *testing.T) {
+	tests := []struct {
+		name       string
+		extensions []types.Extension
+		want       string
+	}{
+		{name: "no_extensions_omitted", extensions: nil, want: ""},
+		{
+			name: "rows_in_given_order",
+			extensions: []types.Extension{
+				{Alias: "graph", Provider: "MicrosoftGraph", Version: "1.0.0"},
+				{Alias: "k8s", Provider: "Kubernetes", Version: "1.0.0"},
+			},
+			want: "## Extensions\n\n| Alias | Provider | Version |\n| --- | --- | --- |\n" +
+				"| graph | MicrosoftGraph | 1.0.0 |\n| k8s | Kubernetes | 1.0.0 |\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := generateExtensionsSection(&types.Template{Extensions: tt.extensions})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func Test_estimateMarkdownSize_extensions(t *testing.T) {
+	template := &types.Template{Extensions: []types.Extension{{Alias: "a"}, {Alias: "b"}}}
+	with := estimateMarkdownSize(template, []types.Section{types.ExtensionsSection})
+	without := estimateMarkdownSize(template, nil)
+	if with <= without {
+		t.Errorf("estimate with extensions section = %d, want more than %d", with, without)
 	}
 }

@@ -453,6 +453,26 @@ func TestParseTemplates(t *testing.T) {
 		},
 	}
 
+	extensionsTemplate := &types.Template{
+		FileName: "testdata/extensions.bicep",
+		Resources: []types.Resource{
+			{
+				SymbolicName: "credential", Type: "Microsoft.Graph/applications/federatedIdentityCredentials", APIVersion: "v1.0", Existing: true,
+				Description: "A federated identity credential of the group.",
+			},
+			{SymbolicName: "group", Type: "Microsoft.Graph/groups", APIVersion: "v1.0", Description: "The Microsoft Graph group."},
+			{SymbolicName: "st", Type: "Microsoft.Storage/storageAccounts", APIVersion: "2023-01-01", Existing: true, Description: "A storage account (ARM resource)."},
+		},
+		Extensions: []types.Extension{{Alias: "graph", Provider: "MicrosoftGraph", Version: "1.0.0"}},
+		Parameters: []types.Parameter{
+			{Name: "groupName", Type: "string", Metadata: &types.Metadata{Description: strPtr("Display name of the group.")}},
+		},
+		Metadata: &types.Metadata{
+			Name:        strPtr("extensions-test"),
+			Description: strPtr("Template that exercises Bicep extensions (Microsoft Graph)."),
+		},
+	}
+
 	importsMetadata := func(description string) *types.Metadata {
 		return &types.Metadata{Description: strPtr(description), ImportedFrom: &types.ImportedFrom{SourceTemplate: "imports_types.bicep"}}
 	}
@@ -636,6 +656,15 @@ func TestParseTemplates(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "extensions_template",
+			args: args{
+				bicepFile: "testdata/extensions.bicep",
+				armFile:   "testdata/extensions.json",
+			},
+			want:    extensionsTemplate,
+			wantErr: false,
+		},
+		{
 			name: "derived_template",
 			args: args{
 				bicepFile: "testdata/derived.bicep",
@@ -679,6 +708,9 @@ func TestParseTemplates(t *testing.T) {
 			compareOutputs(t, got.Outputs, tt.want.Outputs)
 			compareMetadata(t, got.Metadata, tt.want.Metadata)
 			compareImportedSources(t, got, tt.want)
+			if !reflect.DeepEqual(got.Extensions, tt.want.Extensions) {
+				t.Errorf("Extensions = %v, want %v", got.Extensions, tt.want.Extensions)
+			}
 		})
 	}
 }

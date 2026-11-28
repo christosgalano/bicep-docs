@@ -16,6 +16,7 @@ var (
 		types.UsageSection,
 		types.ModulesSection,
 		types.ResourcesSection,
+		types.ExtensionsSection,
 		types.ParametersSection,
 		types.UserDefinedDataTypesSection,
 		types.UserDefinedFunctionsSection,
@@ -892,6 +893,42 @@ func TestCreateFile(t *testing.T) {
 			},
 			wantErr:   false,
 			checkFile: "./testdata/batch_size.md",
+		},
+		{
+			name: "extensions",
+			args: args{
+				filename: "extensions.md",
+				template: &types.Template{
+					FileName: "test.bicep",
+					Resources: []types.Resource{
+						{
+							SymbolicName: "graph_credential",
+							Type:         "Microsoft.Graph/applications/federatedIdentityCredentials",
+							APIVersion:   "v1.0",
+							Description:  "This is a Graph child resource.",
+						},
+						{
+							SymbolicName: "graph_group",
+							Type:         "Microsoft.Graph/groups",
+							APIVersion:   "v1.0",
+							Description:  "This is a Graph resource.",
+						},
+						{
+							SymbolicName: "st",
+							Type:         "Microsoft.Storage/storageAccounts",
+							APIVersion:   "2023-05-01",
+							Description:  "This is an ARM resource.",
+						},
+					},
+					Extensions: []types.Extension{
+						{Alias: "graph", Provider: "MicrosoftGraph", Version: "1.0.0"},
+						{Alias: "kubernetes", Provider: "Kubernetes", Version: "1.0.0"},
+					},
+				},
+				showAllDecorators: false,
+			},
+			wantErr:   false,
+			checkFile: "./testdata/extensions.md",
 		},
 		{
 			name: "imported types and functions",

@@ -218,9 +218,9 @@ func unmarshalExportedVariables(data []byte) (map[string]string, error) {
 
 // UnmarshalJSON unmarshals a JSON object into a Template.
 //
-// The parameters, data types, variables, outputs, and functions are unmarshalled
-// into slices of Parameter, UserDefinedDataType, Variable, Output, and
-// UserDefinedFunction, respectively.
+// The parameters, data types, variables, outputs, functions, and imports (extensions) are unmarshalled
+// into slices of Parameter, UserDefinedDataType, Variable, Output, UserDefinedFunction, and Extension,
+// respectively.
 //
 // The slices are then sorted by name.
 func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Complexity due to handling multiple template sections (parameters, variables, functions, etc.)
@@ -236,6 +236,12 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 		Input any    `json:"input"`
 	}
 
+	// extension represents an entry of the imports section, which holds the extensions declared in the template
+	type extension struct {
+		Provider string `json:"provider"`
+		Version  string `json:"version"`
+	}
+
 	type Alias Template
 	aux := &struct {
 		Parameters map[string]Parameter           `json:"parameters"`
@@ -243,6 +249,7 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 		Variables  map[string]any                 `json:"variables"`
 		Outputs    map[string]Output              `json:"outputs"`
 		Functions  []function                     `json:"functions"`
+		Imports    map[string]extension           `json:"imports"`
 		*Alias
 	}{
 		Alias: (*Alias)(t),
@@ -325,6 +332,11 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 			userDefinedFunction.Name = name
 			t.UserDefinedFunctions = append(t.UserDefinedFunctions, userDefinedFunction)
 		}
+	}
+
+	// Process extensions
+	for alias, ext := range aux.Imports {
+		t.Extensions = append(t.Extensions, Extension{Alias: alias, Provider: ext.Provider, Version: ext.Version})
 	}
 
 	// Process outputs

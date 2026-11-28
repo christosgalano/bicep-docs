@@ -54,3 +54,18 @@ func Test_rootCmd_input_not_cobra_required(t *testing.T) {
 		t.Error("--input must not be marked required in cobra")
 	}
 }
+
+func Test_defaultSections(t *testing.T) {
+	const want = "description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs"
+	if defaultSections != want {
+		t.Errorf("defaultSections = %q, want %q", defaultSections, want)
+	}
+
+	sections, err := computeSectionDifference(defaultSections, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(sections) != 10 || sections[4] != types.ExtensionsSection {
+		t.Errorf("sections = %v, want extensions after resources", sections)
+	}
+}

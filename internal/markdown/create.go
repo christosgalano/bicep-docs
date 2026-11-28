@@ -143,6 +143,9 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, opt
 		types.ResourcesSection: func(t *types.Template, _ bool) (string, error) {
 			return generateResourcesSection(t)
 		},
+		types.ExtensionsSection: func(t *types.Template, _ bool) (string, error) {
+			return generateExtensionsSection(t)
+		},
 		types.ParametersSection:           generateParametersSection,
 		types.UserDefinedDataTypesSection: generateUserDefinedDataTypesSection,
 		types.UserDefinedFunctionsSection: generateUserDefinedFunctionsSection,
@@ -192,6 +195,8 @@ func estimateMarkdownSize(template *types.Template, sections []types.Section) in
 			baseSize += len(template.Modules) * 100 // Estimate 100 characters per module
 		case types.ResourcesSection:
 			baseSize += len(template.Resources) * 150 // Estimate 150 characters per resource
+		case types.ExtensionsSection:
+			baseSize += len(template.Extensions) * 50 // Estimate 50 characters per extension
 		case types.ParametersSection:
 			baseSize += len(template.Parameters) * 50 // Estimate 50 characters per parameter
 		case types.UserDefinedDataTypesSection:

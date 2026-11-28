@@ -706,3 +706,44 @@ func TestUserDefinedDataType_UnmarshalJSON_ResourceDerivedType(t *testing.T) {
 		t.Errorf("types: got %v, want %v", got, want)
 	}
 }
+
+func TestTemplate_UnmarshalJSON_Extensions(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    []byte
+		expected []Extension
+	}{
+		{
+			// Real compiled output of "extension microsoftGraphV1".
+			name:  "single_extension",
+			input: []byte(`{"imports": {"microsoftGraphV1": {"provider": "MicrosoftGraph", "version": "1.0.0"}}}`),
+			expected: []Extension{
+				{Alias: "microsoftGraphV1", Provider: "MicrosoftGraph", Version: "1.0.0"},
+			},
+		},
+		{
+			name: "sorted_by_alias",
+			input: []byte(`{"imports": {
+				"zeta": {"provider": "Kubernetes", "version": "1.0.0"},
+				"alpha": {"provider": "MicrosoftGraph", "version": "1.0.0"}
+			}}`),
+			expected: []Extension{
+				{Alias: "alpha", Provider: "MicrosoftGraph", Version: "1.0.0"},
+				{Alias: "zeta", Provider: "Kubernetes", Version: "1.0.0"},
+			},
+		},
+		{name: "no_imports", input: []byte(`{"parameters": {}}`), expected: nil},
+		{name: "empty_imports", input: []byte(`{"imports": {}}`), expected: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var template Template
+			if err := json.Unmarshal(tt.input, &template); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(template.Extensions, tt.expected) {
+				t.Errorf("Extensions: got %v, want %v", template.Extensions, tt.expected)
+			}
+		})
+	}
+}

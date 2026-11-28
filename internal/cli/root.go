@@ -15,7 +15,7 @@ import (
 
 // CLI constants.
 const (
-	defaultSections = "description,usage,modules,resources,parameters,uddts,udfs,variables,outputs"
+	defaultSections = "description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs"
 )
 
 // rootCmd represents the base command when called without any subcommands.
@@ -111,7 +111,7 @@ func registerFlags(flags *pflag.FlagSet) {
 	flags.StringP(
 		"exclude-sections", "E", "",
 		"comma-separated list of sections to exclude from the default output; "+
-			"available sections: description, usage, modules, resources, parameters, uddts, udfs, variables, outputs",
+			"available sections: description, usage, modules, resources, extensions, parameters, uddts, udfs, variables, outputs",
 	)
 	flags.Bool("show-all-decorators", false, "show all decorator columns (exportable, constraints) in the output tables")
 	flags.String(

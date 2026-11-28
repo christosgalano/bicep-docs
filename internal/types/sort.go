@@ -26,6 +26,10 @@ func (t *Template) Sort() {
 		return t.Outputs[i].Name < t.Outputs[j].Name
 	})
 
+	sort.Slice(t.Extensions, func(i, j int) bool {
+		return t.Extensions[i].Alias < t.Extensions[j].Alias
+	})
+
 	sort.Slice(t.UserDefinedFunctions, func(i, j int) bool {
 		return t.UserDefinedFunctions[i].Name < t.UserDefinedFunctions[j].Name
 	})
