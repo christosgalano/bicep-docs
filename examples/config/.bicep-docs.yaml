@@ -1,0 +1,50 @@
+# bicep-docs configuration file.
+#
+# bicep-docs reads this file automatically when it is named .bicep-docs.yaml (or .bicep-docs.yml)
+# and sits in the directory bicep-docs is run from; use --config/-c <path> to load another file.
+#
+# Precedence: a flag given on the command line > a value from this file > the built-in default.
+# Unknown keys and values of the wrong type are rejected. All keys are optional, except that an
+# input must come from here or from --input/-i.
+#
+# --check is a command-line-only option and cannot be set here.
+#
+# The active settings below reproduce the default output for the example in ../directory;
+# the commented keys show what else can be configured.
+
+# Bicep file or directory to document. A relative path is resolved against the directory of
+# this config file, not the working directory.
+input: ../directory
+
+# Output Markdown file (ignored when the input is a directory). Resolved like input.
+# output: docs/README.md
+
+# How the output file is written:
+#   auto     inject between the markers if the file has them, otherwise replace (default)
+#   replace  overwrite the whole file
+#   inject   only update the content between <!-- BEGIN_BICEP_DOCS --> and <!-- END_BICEP_DOCS -->
+mode: auto
+
+# Directory input only: basename glob of the Bicep files to document (default: main.bicep).
+# Only .bicep files are matched; hidden directories are skipped.
+# pattern: "*.bicep"
+
+# Sections to document, in order. Use either include-sections or exclude-sections, not both.
+# Setting -I/--include-sections or -E/--exclude-sections on the command line replaces both keys.
+# Available: description, usage, modules, resources, parameters, uddts, udfs, variables, outputs
+# include-sections:
+#   - description
+#   - parameters
+#   - outputs
+# exclude-sections:
+#   - udfs
+#   - uddts
+
+# Show all decorator columns (exportable, constraints) in the tables.
+# show-all-decorators: true
+
+# Omit the top-level "# <name>" title.
+# no-title: true
+
+# Print what is being done.
+# verbose: true

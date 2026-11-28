@@ -22,7 +22,7 @@ var ErrOutOfDate = errors.New("file(s) out of date; run bicep-docs to update")
 // GenerateDocs generates documentation based on the input file or directory.
 //
 // If the input is a directory, it generates documentation for all files matching opts.Pattern
-// (default 'main.bicep') in the directory tree. A non-empty opts.Pattern with a file input is an error.
+// (default 'main.bicep') in the directory tree. An explicit pattern (opts.PatternExplicit) with a file input is an error.
 // If the input is a Bicep file, it generates documentation for that file only.
 //
 // The output is used only when the input is a Bicep file; in other cases it is always set to 'README.md'.
@@ -44,7 +44,7 @@ func GenerateDocs(input, output string, opts types.Options) error {
 	if f.IsDir() {
 		return generateDocsFromDirectory(input, opts)
 	}
-	if opts.Pattern != "" {
+	if opts.PatternExplicit {
 		return ErrPatternWithFile
 	}
 	return generateDocsFromBicepFile(input, output, opts)

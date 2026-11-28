@@ -67,6 +67,11 @@ Parse a directory and document every Bicep module file, e.g. storage.module.bice
 
 	bicep-docs -i ./bicep --pattern '*.module.bicep'
 
+Keep the settings in a config file (.bicep-docs.yaml in the working directory is picked up automatically);
+flags given on the command line take precedence over it:
+
+	bicep-docs --config .bicep-docs.yaml --mode replace
+
 Check that the documentation is up to date without writing anything (exits with code 1 otherwise):
 
 	bicep-docs -i ./bicep --check

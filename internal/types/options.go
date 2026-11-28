@@ -48,11 +48,14 @@ type Options struct {
 	NoTitle bool
 	// Check reports files that are missing or out of date instead of writing them.
 	Check bool
+	// PatternExplicit reports that Pattern was given explicitly by the user (e.g. via --pattern),
+	// which is an error for a single-file input; a Pattern from a config file is silently ignored there.
+	PatternExplicit bool
 	// Sections lists the sections to include, in order.
 	Sections []Section
 	// Mode selects how the output file is written; the zero value behaves as ModeAuto.
 	Mode Mode
 	// Pattern is the basename glob selecting Bicep files in directory mode; empty means "main.bicep".
-	// It is only meaningful for directory input and must be left empty for a single file.
+	// It is only used for directory input.
 	Pattern string
 }

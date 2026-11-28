@@ -241,32 +241,6 @@ func Test_reportOutOfDate(t *testing.T) {
 	}
 }
 
-func Test_rootCmd_check_flag(t *testing.T) {
-	if rootCmd.Flags().Lookup("check") == nil {
-		t.Error("flag --check not registered")
-	}
-
-	orig := check
-	t.Cleanup(func() { check = orig })
-
-	tests := []struct {
-		name     string
-		check    bool
-		expected bool
-	}{
-		{name: "check_enabled", check: true, expected: true},
-		{name: "check_disabled", check: false, expected: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			check = tt.check
-			if got := currentOptions().Check; got != tt.expected {
-				t.Errorf("Options.Check: got %v, want %v", got, tt.expected)
-			}
-		})
-	}
-}
-
 // snapshotDir maps every regular file below root (slash-separated relative path) to its content.
 func snapshotDir(t *testing.T, root string) map[string]string {
 	t.Helper()

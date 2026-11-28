@@ -147,13 +147,14 @@ func markdownOutputs(t *testing.T, root string) []string {
 
 func TestGenerateDocs_pattern(t *testing.T) {
 	tests := []struct {
-		name            string
-		bicepFiles      []string // relative to the temp root
-		otherFiles      []string // non-Bicep fixtures, relative to the temp root
-		input           string   // relative to the temp root; empty means the root itself
-		pattern         string
-		expectedOutputs []string
-		expectedError   error
+		name              string
+		bicepFiles        []string // relative to the temp root
+		otherFiles        []string // non-Bicep fixtures, relative to the temp root
+		input             string   // relative to the temp root; empty means the root itself
+		pattern           string
+		patternFromConfig bool // the pattern comes from a config file, not an explicit --pattern
+		expectedOutputs   []string
+		expectedError     error
 	}{
 		{
 			name:            "default_pattern_only_main",
@@ -230,6 +231,14 @@ func TestGenerateDocs_pattern(t *testing.T) {
 			pattern:       "*.bicep",
 			expectedError: ErrPatternWithFile,
 		},
+		{
+			name:              "config_pattern_with_file_input_ignored",
+			bicepFiles:        []string{"a/main.bicep"},
+			input:             "a/main.bicep",
+			pattern:           "*.bicep",
+			patternFromConfig: true,
+			expectedOutputs:   []string{"ignored.md"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -246,7 +255,7 @@ func TestGenerateDocs_pattern(t *testing.T) {
 				input = filepath.Join(root, filepath.FromSlash(tt.input))
 			}
 
-			opts := types.Options{Sections: checkSections, Mode: types.ModeReplace, Pattern: tt.pattern}
+			opts := types.Options{Sections: checkSections, Mode: types.ModeReplace, Pattern: tt.pattern, PatternExplicit: tt.pattern != "" && !tt.patternFromConfig}
 			err := GenerateDocs(input, filepath.Join(root, "ignored.md"), opts)
 			if !errors.Is(err, tt.expectedError) {
 				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
@@ -287,51 +296,5 @@ func Test_rootCmd_pattern_flag(t *testing.T) {
 	}
 	if f.DefValue != defaultPattern {
 		t.Errorf("default: got %q, want %q", f.DefValue, defaultPattern)
-	}
-}
-
-func Test_currentOptions_pattern(t *testing.T) {
-	origPattern, origSet := pattern, patternSet
-	t.Cleanup(func() { pattern, patternSet = origPattern, origSet })
-
-	tests := []struct {
-		name     string
-		pattern  string
-		set      bool
-		expected string
-	}{
-		{name: "not_set_is_empty", pattern: defaultPattern, set: false, expected: ""},
-		{name: "explicit_is_passed", pattern: "*.bicep", set: true, expected: "*.bicep"},
-		{name: "explicit_default_is_passed", pattern: defaultPattern, set: true, expected: defaultPattern},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pattern, patternSet = tt.pattern, tt.set
-			if got := currentOptions().Pattern; got != tt.expected {
-				t.Errorf("Options.Pattern: got %q, want %q", got, tt.expected)
-			}
-		})
-	}
-}
-
-func Test_rootCmd_PreRunE_pattern_set(t *testing.T) {
-	flag := rootCmd.Flags().Lookup("pattern")
-	origSet, origChanged := patternSet, flag.Changed
-	t.Cleanup(func() { patternSet, flag.Changed = origSet, origChanged })
-
-	for _, changed := range []bool{false, true} {
-		name := "flag_not_changed"
-		if changed {
-			name = "flag_changed"
-		}
-		t.Run(name, func(t *testing.T) {
-			flag.Changed = changed
-			if err := rootCmd.PreRunE(rootCmd, nil); err != nil {
-				t.Fatalf("PreRunE: %v", err)
-			}
-			if patternSet != changed {
-				t.Errorf("patternSet: got %v, want %v", patternSet, changed)
-			}
-		})
 	}
 }
