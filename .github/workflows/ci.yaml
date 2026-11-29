@@ -63,7 +63,9 @@ jobs:
         shell: pwsh
         run: |
           az bicep install --version v0.49.2
-          $bin = Join-Path $HOME '.azure' 'bin' ($IsWindows ? 'bicep.exe' : 'bicep')
+          # The Azure CLI installs Bicep under its config directory (C:\azureCli on Windows runners).
+          $config = $env:AZURE_CONFIG_DIR ? $env:AZURE_CONFIG_DIR : (Join-Path $HOME '.azure')
+          $bin = Join-Path $config 'bin' ($IsWindows ? 'bicep.exe' : 'bicep')
           & $bin --version
           "BICEP_DOCS_BICEP=$bin" >> $env:GITHUB_ENV
           Split-Path $bin >> $env:GITHUB_PATH
