@@ -5,6 +5,7 @@ package template
 
 import (
 	"bufio"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -686,7 +687,14 @@ func TestParseTemplates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ParseTemplates(tt.args.bicepFile, tt.args.armFile)
+			armJSON, readErr := os.ReadFile(tt.args.armFile)
+			if readErr != nil && !tt.wantErr {
+				t.Fatalf("failed to read %s: %v", tt.args.armFile, readErr)
+			}
+			if readErr != nil {
+				return
+			}
+			got, err := ParseTemplates(tt.args.bicepFile, armJSON)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ParseTemplates() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -715,9 +723,31 @@ func TestParseTemplates(t *testing.T) {
 	}
 }
 
+func TestParseTemplates_invalidARM(t *testing.T) {
+	tests := []struct {
+		name    string
+		armJSON []byte
+	}{
+		{name: "empty", armJSON: nil},
+		{name: "not_json", armJSON: []byte("Error BCP057")},
+		{name: "truncated", armJSON: []byte(`{"parameters": {`)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := ParseTemplates("testdata/basic.bicep", tt.armJSON); err == nil {
+				t.Error("ParseTemplates() expected an error, got nil")
+			}
+		})
+	}
+}
+
 func BenchmarkParseTemplates(b *testing.B) {
+	armJSON, err := os.ReadFile("testdata/extended.json")
+	if err != nil {
+		b.Fatal(err)
+	}
 	for i := 0; i < b.N; i++ {
-		_, err := ParseTemplates("testdata/extended.bicep", "testdata/extended.json")
+		_, err := ParseTemplates("testdata/extended.bicep", armJSON)
 		if err != nil {
 			b.Fatal(err)
 		}

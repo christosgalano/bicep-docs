@@ -43,6 +43,7 @@ type fileConfig struct {
 	Output            *string  `yaml:"output"`
 	Mode              *string  `yaml:"mode"`
 	Pattern           *string  `yaml:"pattern"`
+	Engine            *string  `yaml:"engine"`
 	IncludeSections   []string `yaml:"include-sections"`
 	ExcludeSections   []string `yaml:"exclude-sections"`
 	ShowAllDecorators *bool    `yaml:"show-all-decorators"`
@@ -210,6 +211,7 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 	}
 
 	mode := pick(r.changed("mode"), r.str("mode"), cfg.Mode)
+	engine := pick(r.changed("engine"), r.str("engine"), cfg.Engine)
 	if r.err != nil {
 		return settings{}, r.err
 	}
@@ -227,6 +229,9 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 		return settings{}, err
 	}
 	if s.opts.Mode, err = types.ParseMode(mode); err != nil {
+		return settings{}, err
+	}
+	if s.opts.Engine, err = types.ParseEngine(engine); err != nil {
 		return settings{}, err
 	}
 	return s, nil

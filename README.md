@@ -16,6 +16,7 @@
   - [Arguments](#arguments)
   - [Output modes](#output-modes)
   - [Directory input and --pattern](#directory-input-and---pattern)
+  - [Build engine](#build-engine)
   - [Checking documentation is up to date](#checking-documentation-is-up-to-date)
   - [Config file](#config-file)
   - [Example usage](#example-usage)
@@ -101,6 +102,8 @@ The `--mode` flag controls how the output file is written (see [Output modes](#o
 
 The `--pattern` flag selects which files are documented when the input is a directory (see [Directory input and --pattern](#directory-input-and---pattern)).
 
+The `--engine` flag selects how templates are compiled (see [Build engine](#build-engine)).
+
 The `--check` flag verifies the documentation without writing it (see [Checking documentation is up to date](#checking-documentation-is-up-to-date)).
 
 The `--config`/`-c` flag loads settings from a YAML file (see [Config file](#config-file)).
@@ -162,6 +165,25 @@ When the input is a directory, `--pattern` selects the Bicep files to document. 
 bicep-docs --input ./bicep --pattern '*.module.bicep'
 ```
 
+### Build engine
+
+bicep-docs compiles every template to ARM JSON with the Bicep CLI. The `--engine` flag (or the `engine` config key) selects how:
+
+| Engine    | Behavior                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------- |
+| `auto`    | (default) One long-lived `bicep jsonrpc` process serves all files; falls back to `build` if it cannot be started |
+| `jsonrpc` | Like `auto`, but fails instead of falling back                                                                   |
+| `build`   | One `bicep build` (or `az bicep build`) process per file, as in previous versions                                |
+
+The Bicep binary is, in order: the path in the `BICEP_DOCS_BICEP` environment variable (it must exist), `bicep` on the `PATH`, the binary managed by the Azure CLI (`~/.azure/bin/bicep`, or `$AZURE_CONFIG_DIR/bin`). Without any Bicep binary, only the `build` engine is available, through `az bicep build`. With `--verbose`, the version and engine in use are printed (`Using Bicep 0.49.2 (jsonrpc)`), as well as the reason for a fallback.
+
+The `jsonrpc` engine avoids starting a Bicep process (about half a second each) per file, so large directories are documented several times faster (50 templates: about 0.6 s instead of 2.3 s in a local benchmark). The generated documentation is the same with every engine. Registry modules that are not restored yet are restored automatically.
+
+```bash
+bicep-docs --input ./bicep --engine build
+BICEP_DOCS_BICEP=/opt/bicep/bicep bicep-docs --input ./bicep --verbose
+```
+
 ### Checking documentation is up to date
 
 The `--check` flag verifies that the documentation is up to date without writing anything. Every missing or out-of-date file is listed on stderr and the exit code is `1`; otherwise the exit code is `0`. This makes it suitable for detecting documentation drift in CI (see [CI integration](#ci-integration)).
@@ -182,6 +204,7 @@ input: ./bicep
 output: docs/README.md        # ignored if input is a directory
 mode: auto                    # auto | replace | inject
 pattern: "*.bicep"            # directory input only
+engine: auto                  # auto | jsonrpc | build
 include-sections:             # or exclude-sections, not both
   - description
   - parameters
@@ -191,7 +214,7 @@ no-title: false
 verbose: false
 ```
 
-All keys are optional: `input`, `output`, `mode`, `pattern`, `include-sections`, `exclude-sections`, `show-all-decorators`, `no-title` and `verbose`. Unknown keys and values of the wrong type are rejected. An annotated example can be found in [examples/config](examples/config/.bicep-docs.yaml).
+All keys are optional: `input`, `output`, `mode`, `pattern`, `engine`, `include-sections`, `exclude-sections`, `show-all-decorators`, `no-title` and `verbose`. Unknown keys and values of the wrong type are rejected. An annotated example can be found in [examples/config](examples/config/.bicep-docs.yaml).
 
 - Precedence: flags on the command line > config file > defaults
 - Setting `--include-sections` or `--exclude-sections` on the command line replaces **both** section keys of the config file

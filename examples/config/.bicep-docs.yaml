@@ -29,6 +29,13 @@ mode: auto
 # Only .bicep files are matched; hidden directories are skipped.
 # pattern: "*.bicep"
 
+# How Bicep files are compiled:
+#   auto     one long-lived 'bicep jsonrpc' process for all files, falling back to 'bicep build' (default)
+#   jsonrpc  like auto, but fail if the jsonrpc server cannot be started
+#   build    one 'bicep build' (or 'az bicep build') process per file
+# The Bicep binary can be set with the BICEP_DOCS_BICEP environment variable.
+# engine: auto
+
 # Sections to document, in order. Use either include-sections or exclude-sections, not both.
 # Setting -I/--include-sections or -E/--exclude-sections on the command line replaces both keys.
 # Available: description, usage, modules, resources, parameters, uddts, udfs, variables, outputs

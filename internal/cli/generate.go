@@ -102,6 +102,12 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 		return err
 	}
 
+	engine, err := openEngine(opts)
+	if err != nil {
+		return err
+	}
+	defer engine.Close()
+
 	g := new(errgroup.Group)
 	g.SetLimit(runtime.GOMAXPROCS(0) * 10)
 	var stale staleFiles
@@ -109,9 +115,9 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 	for _, t := range targets {
 		g.Go(func() error {
 			if !opts.Check {
-				return generateDocsFromBicepFile(t.bicep, t.markdown, opts)
+				return writeDocs(engine, t.bicep, t.markdown, opts)
 			}
-			isStale, err := checkBicepFile(t.bicep, t.markdown, opts)
+			isStale, err := checkBicepFile(engine, t.bicep, t.markdown, opts)
 			if isStale {
 				stale.add(t.markdown)
 			}
@@ -133,25 +139,53 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 	return outOfDateErr
 }
 
-// generateDocsFromBicepFile processes a Bicep template and creates/updates
+// generateDocsFromBicepFile processes a single Bicep template with an engine of its own (one engine per run);
+// see processBicepFile for what it does.
+func generateDocsFromBicepFile(bicepFile, markdownFile string, opts *types.Options) error {
+	engine, err := openEngine(opts)
+	if err != nil {
+		return err
+	}
+	defer engine.Close()
+	return processBicepFile(engine, bicepFile, markdownFile, opts)
+}
+
+// openEngine creates the engine selected by opts.Engine. In verbose mode it announces the Bicep version and the engine.
+// The caller must Close it.
+func openEngine(opts *types.Options) (template.Engine, error) {
+	var verbose io.Writer
+	if opts.Verbose {
+		verbose = os.Stdout
+	}
+	engine, err := template.NewEngine(opts.Engine, verbose)
+	if err != nil {
+		return nil, err
+	}
+	if opts.Verbose {
+		fmt.Printf("Using Bicep %s (%s)\n", engine.Version(), engine.Name())
+	}
+	return engine, nil
+}
+
+// processBicepFile processes a Bicep template and creates/updates
 // a/the corresponding Markdown file.
 //
-// First it builds the Bicep template into an ARM template.
+// First it compiles the Bicep template into an ARM template with the engine.
 //
 // Then it parses both Bicep and ARM templates gathering information about
 // the template's resources, modules, parameters, user defined data types,
 // user defined functions, variables, outputs, and metadata.
 //
 // Finally it creates a corresponding Markdown file based on the gathered information
-// and the provided section, while also deleting the ARM template.
+// and the provided section.
 //
 // If the Markdown file already exists, it is overwritten, or only the region between the
 // BEGIN/END markers is updated, depending on opts.Mode.
 //
 // In check mode (opts.Check) the file is only compared, never written; see checkBicepFile.
-func generateDocsFromBicepFile(bicepFile, markdownFile string, opts *types.Options) error {
+func processBicepFile(engine template.Engine, bicepFile, markdownFile string, opts *types.Options) error {
 	if opts.Check {
-		stale, err := checkBicepFile(bicepFile, markdownFile, opts)
+		stale, err := checkBicepFile(engine, bicepFile, markdownFile, opts)
 		if err != nil {
 			return err
 		}
@@ -160,8 +194,12 @@ func generateDocsFromBicepFile(bicepFile, markdownFile string, opts *types.Optio
 		}
 		return nil
 	}
+	return writeDocs(engine, bicepFile, markdownFile, opts)
+}
 
-	tmpl, err := loadTemplate(bicepFile)
+// writeDocs creates/updates the Markdown file of a Bicep template (a normal, non-check run).
+func writeDocs(engine template.Engine, bicepFile, markdownFile string, opts *types.Options) error {
+	tmpl, err := loadTemplate(engine, bicepFile)
 	if err != nil {
 		return err
 	}
@@ -176,8 +214,8 @@ func generateDocsFromBicepFile(bicepFile, markdownFile string, opts *types.Optio
 
 // checkBicepFile reports whether markdownFile is missing or differs from what a normal run would write.
 // It never writes anything. In verbose mode an up-to-date file is announced on stdout.
-func checkBicepFile(bicepFile, markdownFile string, opts *types.Options) (stale bool, err error) {
-	tmpl, err := loadTemplate(bicepFile)
+func checkBicepFile(engine template.Engine, bicepFile, markdownFile string, opts *types.Options) (stale bool, err error) {
+	tmpl, err := loadTemplate(engine, bicepFile)
 	if err != nil {
 		return false, err
 	}
@@ -193,18 +231,16 @@ func checkBicepFile(bicepFile, markdownFile string, opts *types.Options) (stale 
 	return stale, nil
 }
 
-// loadTemplate builds the Bicep template into an ARM template and parses both,
+// loadTemplate compiles the Bicep template into an ARM template with the engine and parses both,
 // gathering information about the template's resources, modules, parameters,
 // user defined data types, user defined functions, variables, outputs, and metadata.
-// The intermediate ARM template is deleted before returning.
-func loadTemplate(bicepFile string) (*types.Template, error) {
-	armFile, err := template.BuildBicepTemplate(bicepFile)
+func loadTemplate(engine template.Engine, bicepFile string) (*types.Template, error) {
+	armJSON, err := engine.Compile(bicepFile)
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(armFile)
 
-	tmpl, err := template.ParseTemplates(bicepFile, armFile)
+	tmpl, err := template.ParseTemplates(bicepFile, armJSON)
 	if err != nil {
 		return nil, fmt.Errorf("error processing %s: %w", bicepFile, err)
 	}

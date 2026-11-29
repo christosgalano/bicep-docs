@@ -36,6 +36,36 @@ func (m Mode) String() string {
 	return string(m)
 }
 
+// ErrInvalidEngine is returned when a string is not a valid build engine.
+var ErrInvalidEngine = errors.New("invalid engine")
+
+// EngineKind selects how Bicep files are compiled to ARM templates.
+type EngineKind string
+
+const (
+	// EngineAuto uses a long-lived 'bicep jsonrpc' process and falls back to 'bicep build' (or 'az bicep build') if it is unavailable.
+	EngineAuto EngineKind = "auto"
+	// EngineJSONRPC uses a long-lived 'bicep jsonrpc' process and fails if it cannot be started.
+	EngineJSONRPC EngineKind = "jsonrpc"
+	// EngineBuild runs one 'bicep build' (or 'az bicep build') process per file.
+	EngineBuild EngineKind = "build"
+)
+
+// ParseEngine converts a string to its corresponding EngineKind value.
+func ParseEngine(str string) (EngineKind, error) {
+	switch e := EngineKind(strings.ToLower(str)); e {
+	case EngineAuto, EngineJSONRPC, EngineBuild:
+		return e, nil
+	default:
+		return "", fmt.Errorf("%w %q: valid values are %s, %s, %s", ErrInvalidEngine, str, EngineAuto, EngineJSONRPC, EngineBuild)
+	}
+}
+
+// String returns the string representation of an EngineKind.
+func (e EngineKind) String() string {
+	return string(e)
+}
+
 // Options holds the settings that control documentation generation.
 //
 // The fields are ordered to keep the struct small (it is passed by value): booleans first, then the larger fields.
@@ -55,6 +85,8 @@ type Options struct {
 	Sections []Section
 	// Mode selects how the output file is written; the zero value behaves as ModeAuto.
 	Mode Mode
+	// Engine selects how Bicep files are compiled; the zero value behaves as EngineAuto.
+	Engine EngineKind
 	// TitleBase is the directory the file path used as the title (when the template has no name) is relative to.
 	// It is the directory of the config file when one is used; empty means the path is used as given.
 	TitleBase string

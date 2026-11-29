@@ -41,7 +41,7 @@ in the directory of that input file.
 
 Settings can also be provided in a YAML config file (--config, or .bicep-docs.yaml / .bicep-docs.yml in
 the current directory). Flags set on the command line take precedence over the config file, which takes
-precedence over the defaults. Keys: input, output, mode, pattern, include-sections, exclude-sections,
+precedence over the defaults. Keys: input, output, mode, pattern, engine, include-sections, exclude-sections,
 show-all-decorators, no-title, verbose (--check is command-line only). Relative input and output paths
 in the config file are resolved against the directory of the config file. Setting --include-sections or
 --exclude-sections on the command line replaces both section keys of the config file.
@@ -66,6 +66,14 @@ Use --no-title to omit the top-level "# <name>" heading from the generated docum
 
 Use --check to verify that the documentation is up to date without writing anything: every
 out-of-date or missing file is listed on stderr and the exit code is 1 (useful in CI).
+
+Build engine (--engine):
+  auto     use one long-lived 'bicep jsonrpc' process for all files, falling back to 'bicep build' (default)
+  jsonrpc  like auto, but fail if the jsonrpc server cannot be started
+  build    run 'bicep build' (or 'az bicep build') once per file
+The Bicep binary is taken from the BICEP_DOCS_BICEP environment variable if set, otherwise from 'bicep' on the PATH,
+otherwise from the binary managed by the Azure CLI (~/.azure/bin, or $AZURE_CONFIG_DIR/bin); without any of them,
+only the build engine with 'az bicep build' is available.
 
 Azure CLI or Bicep CLI need to be installed.
 `,
@@ -126,6 +134,12 @@ func registerFlags(flags *pflag.FlagSet) {
 		"how to write the output file: auto (inject if markers are present, otherwise replace), "+
 			"replace (overwrite the file), inject (update only the content between the "+
 			"<!-- BEGIN_BICEP_DOCS --> and <!-- END_BICEP_DOCS --> markers)",
+	)
+	flags.String(
+		"engine", string(types.EngineAuto),
+		"how Bicep files are compiled: auto (one long-lived 'bicep jsonrpc' process, falling back to 'bicep build'), "+
+			"jsonrpc (fail if the jsonrpc server cannot be started), build (one 'bicep build' or 'az bicep build' per file); "+
+			"the Bicep binary can be set with the BICEP_DOCS_BICEP environment variable",
 	)
 	flags.Bool("no-title", false, "omit the top-level title (# <name>) from the generated documentation")
 	flags.Bool("check", false, "do not write anything; exit with code 1 and list the files that are missing or out of date")
