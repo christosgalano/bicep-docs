@@ -14,6 +14,7 @@ type ParamFile struct {
 type ParamValue struct {
 	// Expression is the source text of the right-hand side of the assignment,
 	// with comments stripped and whitespace outside string literals collapsed to single spaces.
+	// Line breaks (inside multi-line strings) are LF, whatever the line endings of the file are.
 	Expression string
 	// InheritedFrom is the path of the extended base file the assignment comes from.
 	// It is empty when the assignment is made in the file itself.

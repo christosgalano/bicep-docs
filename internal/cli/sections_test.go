@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,34 +229,58 @@ func TestGenerateDocs_parameterFiles(t *testing.T) {
 	}
 }
 
-func TestGenerateDocs_parameterFiles_searchRoot(t *testing.T) {
+// searchRootFixture creates a project with a template in infra and a parameter file for it in params, and marks the
+// root of the repository as git says: "dir" (a .git directory), "file" (the .git file of a worktree) or "" (no repository).
+func searchRootFixture(t *testing.T, git string) string {
+	t.Helper()
 	root := t.TempDir()
 	for _, d := range []string{"infra", "params"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o750); err != nil {
 			t.Fatal(err)
 		}
 	}
+	switch git {
+	case "dir":
+		if err := os.Mkdir(filepath.Join(root, ".git"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	case "file":
+		writeFixture(t, filepath.Join(root, ".git"), "gitdir: /elsewhere/.git/worktrees/x\n")
+	}
 	writeFixture(t, filepath.Join(root, "infra", "main.bicep"), "param name string\n")
 	writeFixture(t, filepath.Join(root, "params", "dev.bicepparam"), "using '../infra/main.bicep'\n\nparam name = 'dev'\n")
-	opts := types.Options{Sections: []types.Section{types.ParameterFilesSection}, Mode: types.ModeReplace}
+	return root
+}
 
+func TestGenerateDocs_parameterFiles_searchRoot(t *testing.T) {
+	// No title: the title of a file input is its path, which differs from the one of a directory input.
+	opts := types.Options{Sections: []types.Section{types.ParameterFilesSection}, Mode: types.ModeReplace, NoTitle: true}
 	tests := []struct {
-		name      string
-		input     string
-		wantFiles bool
+		name string
+		// git is how the root of the repository is marked: "dir" (.git directory), "file" (.git file of a worktree) or "" (no repository).
+		git string
+		// directoryMode runs on the directory instead of on the template.
+		directoryMode bool
+		wantFiles     bool
 	}{
-		// In file mode only the directory of the template is searched.
-		{name: "file_mode_searches_the_template_directory", input: filepath.Join(root, "infra", "main.bicep"), wantFiles: false},
-		// In directory mode the whole input directory is searched.
-		{name: "directory_mode_searches_the_input_directory", input: root, wantFiles: true},
+		// The root is the root of the repository, however the input is given.
+		{name: "file_mode_git_directory", git: "dir", directoryMode: false, wantFiles: true},
+		{name: "directory_mode_git_directory", git: "dir", directoryMode: true, wantFiles: true},
+		{name: "file_mode_git_file", git: "file", directoryMode: false, wantFiles: true},
+		{name: "directory_mode_git_file", git: "file", directoryMode: true, wantFiles: true},
+		// Without a repository only the directory of the template is searched, in both modes.
+		{name: "file_mode_without_repository", git: "", directoryMode: false, wantFiles: false},
+		{name: "directory_mode_without_repository", git: "", directoryMode: true, wantFiles: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			readme := filepath.Join(root, "infra", "README.md")
-			if err := os.RemoveAll(readme); err != nil {
-				t.Fatal(err)
+			root := searchRootFixture(t, tt.git)
+			input := filepath.Join(root, "infra", "main.bicep")
+			if tt.directoryMode {
+				input = root
 			}
-			if err := GenerateDocs(tt.input, readme, &opts); err != nil {
+			readme := filepath.Join(root, "infra", "README.md")
+			if err := GenerateDocs(input, readme, &opts); err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			content := readFile(t, readme)
@@ -265,7 +290,74 @@ func TestGenerateDocs_parameterFiles_searchRoot(t *testing.T) {
 			if tt.wantFiles && !strings.Contains(content, "| Parameter | `../params/dev.bicepparam` |") {
 				t.Errorf("README does not name the file relative to the template:\n%s", content)
 			}
+
+			// --check agrees with the run that wrote the file, whichever way the input is given.
+			opts.Check = true
+			defer func() { opts.Check = false }()
+			for _, checkInput := range []string{filepath.Join(root, "infra", "main.bicep"), root} {
+				if err := GenerateDocs(checkInput, readme, &opts); err != nil {
+					t.Errorf("--check %s: %v", checkInput, err)
+				}
+			}
 		})
+	}
+}
+
+// countContaining returns the number of lines that start with prefix and contain text.
+func countContaining(lines []string, prefix, text string) int {
+	n := 0
+	for _, line := range lines {
+		if strings.HasPrefix(line, prefix) && strings.Contains(line, text) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestGenerateDocs_parameterFiles_unusableFilesWarn(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, filepath.Join(root, name, "main.bicep"), "param name string\n")
+		writeFixture(t, filepath.Join(root, name, "dev.bicepparam"), "using './main.bicep'\n\nparam name = '"+name+"'\n")
+	}
+	writeFixture(t, filepath.Join(root, "a", "missing.bicepparam"), "using './main.bicep'\nextends './nope.bicepparam'\n")
+	writeFixture(t, filepath.Join(root, "b", "cyc1.bicepparam"), "using './main.bicep'\nextends './cyc2.bicepparam'\n")
+	writeFixture(t, filepath.Join(root, "b", "cyc2.bicepparam"), "using none\nextends './cyc1.bicepparam'\n")
+	brokenSymlink := os.Symlink(filepath.Join(root, "gone"), filepath.Join(root, "c", "broken.bicepparam")) == nil
+
+	opts := types.Options{Sections: []types.Section{types.ParameterFilesSection}, Mode: types.ModeReplace}
+	var stderr bytes.Buffer
+	if err := generateDocs(root, "", &opts, io.Discard, &stderr); err != nil {
+		t.Fatalf("unusable parameter files must not fail the run: %v", err)
+	}
+
+	// Three templates share one search root: each problem file is reported once, not once per template.
+	want := []string{"missing.bicepparam", "cyc1.bicepparam"}
+	if brokenSymlink {
+		want = append(want, "broken.bicepparam")
+	}
+	warnings := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	if len(warnings) != len(want) {
+		t.Errorf("warnings = %d, want %d:\n%s", len(warnings), len(want), stderr.String())
+	}
+	for _, file := range want {
+		if got := countContaining(warnings, "warning: ", file); got != 1 {
+			t.Errorf("warnings naming %s = %d, want 1 (stderr:\n%s)", file, got, stderr.String())
+		}
+	}
+
+	// The usable files are documented.
+	for _, name := range []string{"a", "b", "c"} {
+		content := readFile(t, filepath.Join(root, name, "README.md"))
+		if !strings.Contains(content, "| name | `'"+name+"'` |") {
+			t.Errorf("%s: README does not show the usable parameter file:\n%s", name, content)
+		}
 	}
 }
 

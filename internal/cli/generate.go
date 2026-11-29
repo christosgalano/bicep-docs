@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -162,7 +161,7 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 	g := new(errgroup.Group)
 	g.SetLimit(runtime.GOMAXPROCS(0) * 10)
 	var stale staleFiles
-	r := newRun(opts, dirPath, stderr)
+	r := newRun(opts, stderr)
 
 	for _, t := range targets {
 		g.Go(func() error {
@@ -199,7 +198,7 @@ func generateDocsFromBicepFile(bicepFile, outputFile string, opts *types.Options
 		return err
 	}
 	defer engine.Close()
-	return newRun(opts, "", stderr).processBicepFile(engine, bicepFile, outputFile)
+	return newRun(opts, stderr).processBicepFile(engine, bicepFile, outputFile)
 }
 
 // generateDocsToStdout writes the documentation of a single Bicep template to stdout instead of a file.
@@ -211,7 +210,7 @@ func generateDocsToStdout(bicepFile string, opts *types.Options, stdout, stderr 
 	}
 	defer engine.Close()
 
-	tmpl, err := newRun(opts, "", stderr).loadTemplate(engine, bicepFile)
+	tmpl, err := newRun(opts, stderr).loadTemplate(engine, bicepFile)
 	if err != nil {
 		return err
 	}
@@ -227,18 +226,18 @@ func generateDocsToStdout(bicepFile string, opts *types.Options, stdout, stderr 
 
 // run holds the settings and the state shared by all the templates of one run.
 type run struct {
-	opts *types.Options
-	// paramRoot is the directory searched for parameter files: the input directory in directory mode.
-	// If it is empty, the directory of each template is searched.
-	paramRoot string
-	stderr    io.Writer
+	opts   *types.Options
+	stderr io.Writer
+	// params finds the parameter files of the templates; its index of each search root is built once per run.
+	params *template.ParamIndex
 	// graphWarning makes sure that the warning about a missing deployment graph is written once per run.
 	graphWarning sync.Once
 }
 
-// newRun returns the state of a run with the given options. See run.paramRoot for the meaning of paramRoot.
-func newRun(opts *types.Options, paramRoot string, stderr io.Writer) *run {
-	return &run{opts: opts, paramRoot: paramRoot, stderr: stderr}
+// newRun returns the state of a run with the given options. Problems with parameter files are warned about on stderr.
+func newRun(opts *types.Options, stderr io.Writer) *run {
+	warn := func(message string) { fmt.Fprintln(stderr, "warning: "+message) }
+	return &run{opts: opts, stderr: stderr, params: template.NewParamIndex(warn)}
 }
 
 // hasSection reports whether the run includes the section.
@@ -349,11 +348,7 @@ func (r *run) loadTemplate(engine template.Engine, bicepFile string) (*types.Tem
 		}
 	}
 	if r.hasSection(types.ParameterFilesSection) {
-		root := r.paramRoot
-		if root == "" {
-			root = filepath.Dir(bicepFile)
-		}
-		if tmpl.ParamFiles, err = template.FindParamFiles(bicepFile, root); err != nil {
+		if tmpl.ParamFiles, err = r.params.Find(bicepFile); err != nil {
 			return nil, fmt.Errorf("error processing %s: %w", bicepFile, err)
 		}
 	}

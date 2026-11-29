@@ -18,7 +18,7 @@ bicep
 
 - The values are the source text of the parameter files, they are not evaluated.
 - `prod.bicepparam` inherits `location`, `sku` and `tags` from `shared/base.bicepparam`; they are marked with `†`.
-- The value of the `@secure()` parameter `loggingKey` is never shown.
+- The value of the `@secure()` parameter `loggingKey` is never shown (nor is the value of a parameter whose type contains a secure value).
 
 ## Running the Example
 
@@ -29,4 +29,5 @@ bicep
 bicep-docs --input . --verbose
 ```
 
-With a directory input the whole directory is searched for parameter files; with a file input, only the directory of the template (and below).
+The parameter files are searched in the repository that contains the template (the nearest directory above it with a `.git` entry),
+with a directory input and with a file input alike. A template that is not in a repository only gets the files in its own directory (and below).

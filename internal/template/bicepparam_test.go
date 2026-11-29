@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"testing"
 
 	"github.com/christosgalano/bicep-docs/internal/types"
@@ -231,6 +230,11 @@ func TestResolveRelative(t *testing.T) {
 	}
 }
 
+// findParamFiles looks up the parameter files of the template below root with an index of its own, dropping warnings.
+func findParamFiles(templatePath, root string) ([]types.ParamFile, error) {
+	return NewParamIndex(nil).FindIn(templatePath, root)
+}
+
 // writeFiles creates files (keyed by slash-separated relative path) below dir.
 func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
@@ -313,7 +317,7 @@ func TestFindParamFiles_Fixtures(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := FindParamFiles(tt.template, tt.root)
+			got, err := findParamFiles(tt.template, tt.root)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -459,7 +463,7 @@ func TestFindParamFiles_Discovery(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, tt.files)
 
-			got, err := FindParamFiles(filepath.Join(dir, filepath.FromSlash(tt.template)), filepath.Join(dir, filepath.FromSlash(tt.root)))
+			got, err := findParamFiles(filepath.Join(dir, filepath.FromSlash(tt.template)), filepath.Join(dir, filepath.FromSlash(tt.root)))
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -478,52 +482,37 @@ func TestFindParamFiles_Discovery(t *testing.T) {
 	}
 }
 
-func TestFindParamFiles_CaseSensitivity(t *testing.T) {
+func TestFindParamFiles_CaseInsensitive(t *testing.T) {
 	tests := []struct {
 		name          string
-		windowsOnly   bool // case-insensitive match is only expected on Windows
+		template      string
 		targetInParam string
+		want          int
 	}{
-		{name: "different_case_target", windowsOnly: true, targetInParam: "./MAIN.BICEP"},
-		{name: "same_case_target", windowsOnly: false, targetInParam: "./main.bicep"},
+		{name: "different_case_target", template: "main.bicep", targetInParam: "./MAIN.BICEP", want: 1},
+		{name: "different_case_template_path", template: "MAIN.bicep", targetInParam: "./main.bicep", want: 1},
+		{name: "same_case_target", template: "main.bicep", targetInParam: "./main.bicep", want: 1},
+		{name: "different_directory_case", template: "Sub/main.bicep", targetInParam: "./sub/MAIN.bicep", want: 1},
+		{name: "different_file", template: "main.bicep", targetInParam: "./mains.bicep", want: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, map[string]string{
-				"main.bicep":   "param a string",
-				"x.bicepparam": "using '" + tt.targetInParam + "'",
+				"main.bicep":     "param a string",
+				"Sub/main.bicep": "param a string",
 			})
-			got, err := FindParamFiles(filepath.Join(dir, "main.bicep"), dir)
+			writeFiles(t, dir, map[string]string{"x.bicepparam": "using '" + tt.targetInParam + "'"})
+
+			// The result must not depend on the operating system: the keys are compared in lower case everywhere.
+			got, err := findParamFiles(filepath.Join(dir, filepath.FromSlash(tt.template)), dir)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			want := 1
-			if tt.windowsOnly && runtime.GOOS != windowsOS {
-				want = 0
-			}
-			if len(got) != want {
-				t.Errorf("matches: got %d, want %d (GOOS=%s)", len(got), want, runtime.GOOS)
+			if len(got) != tt.want {
+				t.Errorf("matches: got %d, want %d", len(got), tt.want)
 			}
 		})
-	}
-}
-
-func TestFindParamFiles_CaseInsensitiveWindows(t *testing.T) {
-	if runtime.GOOS != windowsOS {
-		t.Skip("case-insensitive path comparison only applies on Windows")
-	}
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"Main.bicep":   "param a string",
-		"x.bicepparam": "using './MAIN.bicep'",
-	})
-	got, err := FindParamFiles(filepath.Join(dir, "main.BICEP"), dir)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(got) != 1 {
-		t.Errorf("matches: got %d, want 1", len(got))
 	}
 }
 
@@ -595,7 +584,7 @@ func TestFindParamFiles_Extends(t *testing.T) {
 			dir := t.TempDir()
 			writeFiles(t, dir, tt.files)
 
-			got, err := FindParamFiles(filepath.Join(dir, "main.bicep"), dir)
+			got, err := findParamFiles(filepath.Join(dir, "main.bicep"), dir)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -622,90 +611,10 @@ func TestFindParamFiles_Extends(t *testing.T) {
 }
 
 func TestFindParamFiles_Errors(t *testing.T) {
-	const main = "param a string\n"
-	tests := []struct {
-		name          string
-		files         map[string]string
-		root          string // relative to the temp dir
-		expectedError error
-	}{
-		{
-			name: "cycle_two_files",
-			files: map[string]string{
-				"main.bicep":   main,
-				"a.bicepparam": "using './main.bicep'\nextends './b.bicepparam'",
-				"b.bicepparam": "using none\nextends './a.bicepparam'",
-			},
-			root:          ".",
-			expectedError: ErrParamFileCycle,
-		},
-		{
-			name: "cycle_three_files",
-			files: map[string]string{
-				"main.bicep":   main,
-				"a.bicepparam": "using './main.bicep'\nextends './b.bicepparam'",
-				"b.bicepparam": "using none\nextends './c.bicepparam'",
-				"c.bicepparam": "using none\nextends './b.bicepparam'",
-			},
-			root:          ".",
-			expectedError: ErrParamFileCycle,
-		},
-		{
-			name: "cycle_self",
-			files: map[string]string{
-				"main.bicep":   main,
-				"a.bicepparam": "using './main.bicep'\nextends './a.bicepparam'",
-			},
-			root:          ".",
-			expectedError: ErrParamFileCycle,
-		},
-		{
-			name: "cycle_with_different_spelling_of_same_path",
-			files: map[string]string{
-				"main.bicep":     main,
-				"d/a.bicepparam": "using '../main.bicep'\nextends '../d/b.bicepparam'",
-				"d/b.bicepparam": "using none\nextends './../d/a.bicepparam'",
-			},
-			root:          ".",
-			expectedError: ErrParamFileCycle,
-		},
-		{
-			name: "missing_base",
-			files: map[string]string{
-				"main.bicep":   main,
-				"a.bicepparam": "using './main.bicep'\nextends './missing.bicepparam'",
-			},
-			root:          ".",
-			expectedError: fs.ErrNotExist,
-		},
-		{
-			name:          "missing_root",
-			files:         map[string]string{"main.bicep": main},
-			root:          "does-not-exist",
-			expectedError: fs.ErrNotExist,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			writeFiles(t, dir, tt.files)
-
-			_, err := FindParamFiles(filepath.Join(dir, "main.bicep"), filepath.Join(dir, tt.root))
-			if !errors.Is(err, tt.expectedError) {
-				t.Errorf("error: got %v, want %v", err, tt.expectedError)
-			}
-		})
-	}
-}
-
-func TestFindParamFiles_UnreadableFile(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"main.bicep": "param a string"})
-	if err := os.Symlink(filepath.Join(dir, "does-not-exist"), filepath.Join(dir, "broken.bicepparam")); err != nil {
-		t.Skipf("cannot create symlink: %v", err)
-	}
+	writeFiles(t, dir, map[string]string{"main.bicep": "param a string\n"})
 
-	_, err := FindParamFiles(filepath.Join(dir, "main.bicep"), dir)
+	_, err := findParamFiles(filepath.Join(dir, "main.bicep"), filepath.Join(dir, "does-not-exist"))
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("error: got %v, want %v", err, fs.ErrNotExist)
 	}
@@ -721,7 +630,7 @@ func TestFindParamFiles_CycleInUnrelatedFileIgnored(t *testing.T) {
 		"ok.bicepparam": "using './main.bicep'",
 	})
 
-	got, err := FindParamFiles(filepath.Join(dir, "main.bicep"), dir)
+	got, err := findParamFiles(filepath.Join(dir, "main.bicep"), dir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

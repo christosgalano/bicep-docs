@@ -3,11 +3,9 @@ package template
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -19,7 +17,6 @@ var ErrParamFileCycle = errors.New("cyclic extends in parameter files")
 
 const (
 	paramFileExt = ".bicepparam"
-	windowsOS    = "windows"
 	tripleQuote  = "'''"
 	blockEnd     = "*/"
 	interpStart  = "${"
@@ -41,77 +38,6 @@ type paramSource struct {
 	using   string            // local using target, "" if absent, "none" or external
 	extends string            // extends target, "" if absent
 	params  map[string]string // normalized right-hand side of every param assignment
-}
-
-// FindParamFiles returns the .bicepparam files below root whose using target is the template at templatePath.
-//
-// Hidden directories (names starting with ".") are skipped. Parameter values are taken from the source text only;
-// values of extended base files are merged in and marked with the file they were inherited from.
-// The result is sorted by path.
-func FindParamFiles(templatePath, root string) ([]types.ParamFile, error) {
-	want, err := pathKey(templatePath)
-	if err != nil {
-		return nil, err
-	}
-
-	var found []types.ParamFile
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			if path != root && strings.HasPrefix(d.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.EqualFold(filepath.Ext(path), paramFileExt) {
-			return nil
-		}
-		pf, ok, perr := loadTargetingParamFile(path, want)
-		if perr != nil {
-			return perr
-		}
-		if ok {
-			found = append(found, pf)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to find parameter files in %q: %w", root, err)
-	}
-
-	slices.SortFunc(found, func(a, b types.ParamFile) int { return strings.Compare(a.Path, b.Path) })
-	return found, nil
-}
-
-// loadTargetingParamFile parses the file at path and, if it targets the template identified by wantKey,
-// returns its (merged) values. The boolean is false when the file does not target the template.
-func loadTargetingParamFile(path, wantKey string) (types.ParamFile, bool, error) {
-	src, err := readParamSource(path)
-	if err != nil {
-		return types.ParamFile{}, false, err
-	}
-	if src.using == "" {
-		return types.ParamFile{}, false, nil
-	}
-	key, err := pathKey(resolveRelative(path, src.using))
-	if err != nil {
-		return types.ParamFile{}, false, err
-	}
-	if key != wantKey {
-		return types.ParamFile{}, false, nil
-	}
-
-	self, err := pathKey(path)
-	if err != nil {
-		return types.ParamFile{}, false, err
-	}
-	values, err := resolveValues(path, src, []string{self})
-	if err != nil {
-		return types.ParamFile{}, false, err
-	}
-	return types.ParamFile{Path: path, Values: values}, true, nil
 }
 
 // resolveValues returns the values of the file at path, merged with the values of the file it extends (recursively).
@@ -231,16 +157,14 @@ func resolveRelative(from, ref string) string {
 }
 
 // pathKey returns the cleaned absolute form of path used to compare paths.
-// It is lower-cased on Windows, where file names are case-insensitive.
+// It is lower-cased on every operating system, so that which files are found does not depend on whether the
+// file system is case-insensitive (Windows, macOS) or not (Linux): the documentation must be the same everywhere.
 func pathKey(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve path %q: %w", path, err)
 	}
-	if runtime.GOOS == windowsOS {
-		abs = strings.ToLower(abs)
-	}
-	return abs, nil
+	return strings.ToLower(abs), nil
 }
 
 // paramScanner splits Bicep parameters source into top-level statements.
@@ -257,9 +181,13 @@ type paramScanner struct {
 	stmts     []string
 }
 
-// scanStatements returns the normalized top-level statements of src.
+// lineBreakNormalizer converts CRLF and lone CR line breaks to LF, so that the statements (and their multi-line
+// strings) are the same for files checked out with different line endings.
+var lineBreakNormalizer = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// scanStatements returns the normalized top-level statements of src. Line breaks are LF in the result.
 func scanStatements(src string) []string {
-	s := &paramScanner{src: strings.TrimPrefix(src, utf8BOM)}
+	s := &paramScanner{src: lineBreakNormalizer.Replace(strings.TrimPrefix(src, utf8BOM))}
 	for s.pos < len(s.src) {
 		s.step()
 	}

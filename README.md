@@ -598,13 +598,16 @@ The `parameter-files` section documents the values that `.bicepparam` files assi
 † Inherited from `shared/base.bicepparam`
 ```
 
-- A file belongs to a template if its `using` statement refers to it (files with `using none`, registry or template spec targets are ignored). With a directory input the whole directory tree is searched (hidden directories are skipped); with a file input, the directory of the template and its subdirectories
+- A file belongs to a template if its `using` statement refers to it (files with `using none`, registry or template spec targets are ignored). Paths are compared case-insensitively on every operating system, so the result is the same everywhere
+- The search root is the nearest directory above the template (the template's own directory included) that contains a `.git` entry (a directory, or the file that a worktree or submodule has), so parameter files that live next to the template, in a sibling folder or elsewhere in the repository are found. The root is the same for a directory input and a file input, which keeps `--check` consistent. If the template is not in a repository, only its own directory is searched. The whole tree below the root is searched (hidden directories are skipped) and read once per run, however many templates there are
+- A parameter file that cannot be used (it cannot be read, or the file it extends is missing or extends it back) is skipped with one warning on stderr; the run does not fail
 - If no file targets the template, the section is omitted
 - Columns are the paths of the files relative to the template, with forward slashes, sorted
 - The values are the **source text** of the assignments, not evaluated values: `readEnvironmentVariable('NAME', 'default')` is shown as written. Comments are dropped, line breaks become spaces and expressions longer than 60 characters are truncated with `…`
 - `-` means that the file does not set the parameter
 - A value that comes from a file extended with `extends` is followed by `†`, and the file is named below the table
-- The value of a `@secure()` parameter is never shown, only `(secure)`
+- The value of a secure parameter is never shown, only `(secure)`. That includes parameters typed with a user-defined type (also an imported one) that is `@secure()` or has a `@secure()` property, and arrays and objects of such types. The defaults of secure parameters are hidden as well, in the Parameters table, the Usage example and the JSON output
+- Line breaks inside multi-line strings are normalized, so the output does not depend on the line endings of the files
 
 ### Folder structure
 
@@ -703,7 +706,7 @@ Bicep v0.47 and later ships an experimental `bicep docs generate` command. bicep
 v1.10 adds two sections to the default output, so existing documentation changes once:
 
 - **Dependencies** appears for every template with at least one dependency between its resources and modules.
-- **Parameter Files** appears for every template targeted by a `.bicepparam` file under the input directory.
+- **Parameter Files** appears for every template targeted by a `.bicepparam` file in the repository of the template (see [Parameter files](#parameter-files)).
 
 Regenerate the documentation after upgrading, or exclude the sections (`--exclude-sections dependencies,parameter-files`, or `exclude-sections` in the config file) to keep it as it was. If you use the GitHub Action, pin its `version` input so a new release never changes your `--check` result unexpectedly.
 
