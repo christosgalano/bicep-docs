@@ -58,6 +58,16 @@ jobs:
       - name: Install Go tools
         run: task setup:test
 
+        # Pin Bicep and put it first on the PATH so the jsonrpc engine is tested with a known version on every OS.
+      - name: Install Bicep
+        shell: pwsh
+        run: |
+          az bicep install --version v0.49.2
+          $bin = Join-Path $HOME '.azure' 'bin' ($IsWindows ? 'bicep.exe' : 'bicep')
+          & $bin --version
+          "BICEP_DOCS_BICEP=$bin" >> $env:GITHUB_ENV
+          Split-Path $bin >> $env:GITHUB_PATH
+
       - name: Security scan
         id: security
         run: task security
