@@ -33,10 +33,28 @@ const (
 	graphBetaVersion = "beta"            // Beta API version of Microsoft Graph, which is also the name of its reference view.
 	graphV1Version   = "v1.0"            // Stable API version of Microsoft Graph.
 
-	usageParamsIndent = 2 // Nesting level of the parameters inside the module block of the usage example.
+	// ARM types that are special to the documentation.
+	secureStringType = "securestring"
+	secureObjectType = "secureobject" // Lower case: the type is compared case-insensitively.
+	stringType       = "string"
+	objectType       = "object"
+	arrayType        = "array"
+
+	usageParamsIndent = 2      // Nesting level of the parameters inside the module block of the usage example.
+	usageBlockIndent  = "    " // Indentation of the parameters inside the module block of the usage example.
+
+	// Text that replaces the default value of a secure parameter in the usage example (shown as a comment).
+	usageSecureDefault = "(secure default hidden)"
+
+	// Prefix of the notes that follow the usage example (a Markdown block quote).
+	usageNotePrefix = "> Note: "
 
 	// Note appended to the usage example when a default value is shown as a quoted ARM expression.
-	usageFallbackNote = "> Note: Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax."
+	usageFallbackNote = usageNotePrefix + "Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax."
+
+	// Note appended to the usage example when parameters are commented out because their default uses utcNow() or newGuid().
+	usageDefaultOnlyNote = usageNotePrefix + "Commented-out parameters have defaults that use utcNow() or newGuid(), " +
+		"which Bicep only allows in parameter default values; omit them to use the default."
 )
 
 // graphViews maps a Microsoft Graph API version to the view of the Microsoft Graph Bicep reference.
@@ -298,25 +316,35 @@ func resourceRow(resource *types.Resource, cols resourceColumns) []string {
 	return append(row, description)
 }
 
-// resourceTypeLink renders the type of a resource as a link to its reference documentation.
-// ARM resource types link to the Azure resource reference, Microsoft Graph types to the Microsoft Graph Bicep reference
-// (the view depends on the API version, "v1.0" or "beta").
-// Types of other extensions, which have no documentation URL pattern, are rendered as plain text.
+// resourceTypeLink renders the type of a resource as a link to its reference documentation (see resourceDocsURL).
+// Types without a documentation URL are rendered as plain text.
 func resourceTypeLink(resource *types.Resource) string {
-	namespace, _, _ := strings.Cut(resource.Type, "/")
-	if !strings.Contains(namespace, ".") {
+	url := resourceDocsURL(resource)
+	if url == "" {
 		return resource.Type
 	}
+	return fmt.Sprintf("[%s](%s)", resource.Type, url)
+}
+
+// resourceDocsURL returns the URL of the reference documentation of the type of a resource.
+// ARM resource types link to the Azure resource reference, Microsoft Graph types to the Microsoft Graph Bicep reference
+// (the view depends on the API version, "v1.0" or "beta").
+// Types of other extensions, which have no documentation URL pattern, have none: the result is empty.
+func resourceDocsURL(resource *types.Resource) string {
+	namespace, _, _ := strings.Cut(resource.Type, "/")
+	if !strings.Contains(namespace, ".") {
+		return ""
+	}
 	if !strings.EqualFold(namespace, graphNamespace) {
-		return fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
+		return "https://learn.microsoft.com/en-us/azure/templates/" + strings.ToLower(resource.Type)
 	}
 
 	view, ok := graphViews[resource.APIVersion]
 	if !ok {
-		return resource.Type
+		return ""
 	}
 	name := resource.Type[strings.LastIndex(resource.Type, "/")+1:]
-	return fmt.Sprintf("[%s](https://learn.microsoft.com/graph/templates/bicep/reference/%s?view=graph-bicep-%s)", resource.Type, strings.ToLower(name), view)
+	return fmt.Sprintf("https://learn.microsoft.com/graph/templates/bicep/reference/%s?view=graph-bicep-%s", strings.ToLower(name), view)
 }
 
 // generateExtensionsSection converts a template's extensions into a markdown table.
@@ -409,6 +437,8 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 	for i, parameter := range template.Parameters {
 		var defaultValue string
 		switch {
+		case hidesDefault(&parameter):
+			defaultValue = paramSecureValue
 		case parameter.DefaultValue != nil:
 			jsonValue, err := json.Marshal(parameter.DefaultValue)
 			if err != nil {
@@ -445,15 +475,7 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 
 		// Add decorator columns if flag is enabled
 		if showAllDecorators {
-			// Format allowed values
-			allowedValues := ""
-			if len(parameter.AllowedValues) > 0 {
-				values := make([]string, len(parameter.AllowedValues))
-				for j, v := range parameter.AllowedValues {
-					values[j] = fmt.Sprintf("`%v`", v)
-				}
-				allowedValues = strings.Join(values, ", ")
-			}
+			allowedValues := allowedValuesCell(&parameter)
 
 			// Format constraint values
 			minLength := ""
@@ -483,6 +505,22 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 	}
 
 	return NewMarkdownTable("Parameters", H2, headers, rows).String(), nil
+}
+
+// allowedValuesCell renders the allowed values of a parameter for the table of parameters.
+// The allowed values of a secure parameter are values it may have, so they are hidden.
+func allowedValuesCell(parameter *types.Parameter) string {
+	if len(parameter.AllowedValues) == 0 {
+		return ""
+	}
+	if parameter.Secure {
+		return paramSecureValue
+	}
+	values := make([]string, len(parameter.AllowedValues))
+	for i, v := range parameter.AllowedValues {
+		values[i] = fmt.Sprintf("`%v`", v)
+	}
+	return strings.Join(values, ", ")
 }
 
 // generateOutputsSection generates the outputs section of the template markdown.
@@ -783,11 +821,29 @@ func generateVariablesSection(template *types.Template, showAllDecorators bool) 
 // The default values of the optional parameters are rendered in Bicep syntax (see toBicepLiteral);
 // if any of them is an ARM expression that cannot be converted, usageFallbackNote follows the code block.
 func generateUsageSection(template *types.Template) (string, error) {
-	var builder strings.Builder
+	snippet, notes := usageExample(template)
 
+	var builder strings.Builder
 	builder.WriteString("## Usage\n\n")
 	builder.WriteString("Here is a basic example of how to use this Bicep module:\n\n")
 	builder.WriteString("```bicep\n")
+	builder.WriteString(snippet + "\n")
+	builder.WriteString("```\n")
+	for _, note := range notes {
+		builder.WriteString("\n" + usageNotePrefix + note + "\n")
+	}
+	return builder.String(), nil
+}
+
+// hidesDefault reports whether the default value of the parameter must not be shown, because it is secure.
+func hidesDefault(p *types.Parameter) bool {
+	return p.Secure && p.DefaultValue != nil
+}
+
+// usageExample returns the Bicep code of the usage example of the template (without a trailing line break)
+// and the notes that go with it, in the order they are shown.
+func usageExample(template *types.Template) (snippet string, notes []string) {
+	var builder strings.Builder
 	builder.WriteString("module reference_name 'path_to_module | container_registry_reference' = {\n")
 	builder.WriteString("  name: 'deployment_name'\n")
 	builder.WriteString("  params: {\n")
@@ -802,23 +858,35 @@ func generateUsageSection(template *types.Template) (string, error) {
 
 	// Optional parameters (with a default value).
 	builder.WriteString("\n    // Optional parameters\n")
-	hasFallback := false
+	hasFallback, hasDefaultOnly := false, false
 	for _, parameter := range template.Parameters {
 		if parameter.IsRequired() {
 			continue
 		}
+		if hidesDefault(&parameter) {
+			builder.WriteString(usageBlockIndent + "// " + parameter.Name + ": " + usageSecureDefault + "\n")
+			continue
+		}
 		hasFallback = hasFallback || hasUnconvertibleExpression(parameter.DefaultValue)
-		builder.WriteString(fmt.Sprintf("    %s: %s\n", parameter.Name, toBicepLiteral(parameter.DefaultValue, usageParamsIndent)))
+		line := fmt.Sprintf("%s: %s", parameter.Name, toBicepLiteral(parameter.DefaultValue, usageParamsIndent))
+		if usesDefaultOnlyFunction(parameter.DefaultValue) {
+			// Passing the value would not compile (BCP065), so show it as a comment.
+			hasDefaultOnly = true
+			// Nested lines already carry the block indentation, which moves after the comment marker.
+			line = "// " + strings.ReplaceAll(line, "\n"+usageBlockIndent, "\n"+usageBlockIndent+"// ")
+		}
+		builder.WriteString(usageBlockIndent + line + "\n")
 	}
 	builder.WriteString("  }\n")
-	builder.WriteString("}\n")
-	builder.WriteString("```\n")
+	builder.WriteString("}")
 
 	if hasFallback {
-		builder.WriteString("\n" + usageFallbackNote + "\n")
+		notes = append(notes, strings.TrimPrefix(usageFallbackNote, usageNotePrefix))
 	}
-
-	return builder.String(), nil
+	if hasDefaultOnly {
+		notes = append(notes, strings.TrimPrefix(usageDefaultOnlyNote, usageNotePrefix))
+	}
+	return builder.String(), notes
 }
 
 // generateDescriptionSection generates the description section of a template.
@@ -880,10 +948,10 @@ func extractType(t string, items *types.Items, definitionNames map[string]string
 	}
 
 	switch strings.ToLower(t) {
-	case "securestring":
-		return "string (secure)"
-	case "secureobject":
-		return "object (secure)"
+	case secureStringType:
+		return stringType + " (secure)"
+	case secureObjectType:
+		return objectType + " (secure)"
 	}
 
 	// Handle UDDTs
@@ -893,7 +961,7 @@ func extractType(t string, items *types.Items, definitionNames map[string]string
 	}
 
 	// Handle arrays with item type info
-	if t == "array" && items != nil {
+	if t == arrayType && items != nil {
 		// Handle items with type
 		if items.Type != nil {
 			if isResourceDerivedType(*items.Type) {

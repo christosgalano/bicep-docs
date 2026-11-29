@@ -16,7 +16,9 @@
 # this config file, not the working directory.
 input: ../directory
 
-# Output Markdown file (ignored when the input is a directory). Resolved like input.
+# Output file (ignored when the input is a directory). Resolved like input. The value "-" writes the
+# documentation of a single Bicep file to stdout instead (not with directory input or --check).
+# Without an output, it is README.md (or <name>.docs.json with format: json).
 # output: docs/README.md
 
 # How the output file is written:
@@ -25,13 +27,31 @@ input: ../directory
 #   inject   only update the content between <!-- BEGIN_BICEP_DOCS --> and <!-- END_BICEP_DOCS -->
 mode: auto
 
+# Output format:
+#   markdown  the built-in Markdown layout, or the one of the template below (default)
+#   json      the documentation model as JSON, written as is (no markers: mode inject is an error);
+#             the default output is <name>.docs.json (main.bicep -> main.docs.json)
+# format: markdown
+
+# Custom Go text/template that renders the Markdown instead of the built-in layout, executed with the
+# model of the JSON output. Resolved like input. Not valid with format: json. See examples/template.
+# template: docs.tmpl
+
 # Directory input only: basename glob of the Bicep files to document (default: main.bicep).
 # Only .bicep files are matched; hidden directories are skipped.
 # pattern: "*.bicep"
 
+# How Bicep files are compiled:
+#   auto     one long-lived 'bicep jsonrpc' process for all files, falling back to 'bicep build' (default)
+#   jsonrpc  like auto, but fail if the jsonrpc server cannot be started
+#   build    one 'bicep build' (or 'az bicep build') process per file
+# The Bicep binary can be set with the BICEP_DOCS_BICEP environment variable.
+# engine: auto
+
 # Sections to document, in order. Use either include-sections or exclude-sections, not both.
 # Setting -I/--include-sections or -E/--exclude-sections on the command line replaces both keys.
-# Available: description, usage, modules, resources, parameters, uddts, udfs, variables, outputs
+# Available: description, usage, modules, resources, dependencies, extensions, parameters, parameter-files, uddts, udfs, variables, outputs
+# (dependencies needs the jsonrpc engine; with --check, use engine: jsonrpc or exclude it)
 # include-sections:
 #   - description
 #   - parameters

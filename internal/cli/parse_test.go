@@ -64,14 +64,23 @@ func Test_computeSectionDifference(t *testing.T) {
 			excludeSections: "description,usage,modules",
 			expectedResult: []types.Section{
 				types.ResourcesSection,
+				types.DependenciesSection,
 				types.ExtensionsSection,
 				types.ParametersSection,
+				types.ParameterFilesSection,
 				types.UserDefinedDataTypesSection,
 				types.UserDefinedFunctionsSection,
 				types.VariablesSection,
 				types.OutputsSection,
 			},
 			expectedError: nil,
+		},
+		{
+			name:            "new_sections_can_be_excluded",
+			includeSections: defaultSections,
+			excludeSections: "description,usage,modules,resources,dependencies,extensions,parameters,parameter-files,uddts,udfs,variables",
+			expectedResult:  []types.Section{types.OutputsSection},
+			expectedError:   nil,
 		},
 		{
 			name:            "invalid_section",

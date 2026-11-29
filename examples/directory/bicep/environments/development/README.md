@@ -33,6 +33,17 @@ module reference_name 'path_to_module | container_registry_reference' = {
 | --- | --- | --- | --- |
 | rg | [Microsoft.Resources/resourceGroups](https://learn.microsoft.com/en-us/azure/templates/microsoft.resources/resourcegroups) | 2023-07-01 | Resource Group to deploy the resources. |
 
+## Dependencies
+
+Arrows point from a resource or module to the ones that depend on it. Modules have a double border and existing resources a dashed one.
+
+```mermaid
+flowchart LR
+  n_identity[["identity<br/>../../modules/identity/main.bicep"]]
+  n_rg["rg<br/>Microsoft.Resources/resourceGroups"]
+  n_rg --> n_identity
+```
+
 ## Parameters
 
 | Name | Status | Type | Description | Default |

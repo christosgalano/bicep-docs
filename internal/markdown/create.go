@@ -82,17 +82,18 @@ func render(filename string, template *types.Template, opts *types.Options) (out
 		return "", false, false, err
 	}
 
-	// Build Markdown string
-	var builder strings.Builder
-	builder.Grow(estimateMarkdownSize(template, opts.Sections))
-	if err := buildMarkdownString(&builder, template, opts); err != nil {
-		return "", false, false, fmt.Errorf("failed to build Markdown string: %w", err)
+	generated, err := Generate(template, opts)
+	if err != nil {
+		return "", false, false, err
 	}
 
-	// Combine the generated Markdown with the existing content
-	output, err = renderOutput(fileContent, fileExists, builder.String(), opts.Mode)
-	if err != nil {
-		return "", false, false, fmt.Errorf("%s: %w", filename, err)
+	// Combine the generated content with the existing content; JSON has no markers and is written as is.
+	output = generated
+	if opts.Format != types.FormatJSON {
+		output, err = renderOutput(fileContent, fileExists, generated, opts.Mode)
+		if err != nil {
+			return "", false, false, fmt.Errorf("%s: %w", filename, err)
+		}
 	}
 
 	return output, fileExists, !fileExists || fileContent != output, nil
@@ -125,14 +126,45 @@ func writeFile(filename, content string) error {
 	return nil
 }
 
+// Generate returns the documentation of the template as the options select it (the format, or a custom template)
+// before it is combined with the content of an output file: Markdown with LF line endings, or JSON.
+// A nil opts is treated as the zero Options.
+// Returns an error if the template is nil, the options are inconsistent (see ValidateOptions),
+// or the custom template cannot be parsed or executed.
+func Generate(template *types.Template, opts *types.Options) (string, error) {
+	if template == nil {
+		return "", ErrNilTemplate
+	}
+	if opts == nil {
+		opts = &types.Options{}
+	}
+	if err := ValidateOptions(opts); err != nil {
+		return "", err
+	}
+
+	if opts.Format == types.FormatJSON || opts.Template != "" {
+		doc, err := BuildDocument(template, opts)
+		if err != nil {
+			return "", fmt.Errorf("failed to build document: %w", err)
+		}
+		if opts.Format == types.FormatJSON {
+			return RenderJSON(doc)
+		}
+		return executeTemplate(opts.Template, doc)
+	}
+
+	var builder strings.Builder
+	builder.Grow(estimateMarkdownSize(template, opts.Sections))
+	if err := buildMarkdownString(&builder, template, opts); err != nil {
+		return "", fmt.Errorf("failed to build Markdown string: %w", err)
+	}
+	return builder.String(), nil
+}
+
 func buildMarkdownString(builder *strings.Builder, template *types.Template, opts *types.Options) error {
 	// Template metadata
 	if !opts.NoTitle {
-		title := titlePath(template.FileName, opts.TitleBase)
-		if template.Metadata != nil && template.Metadata.Name != nil && *template.Metadata.Name != "" {
-			title = *template.Metadata.Name
-		}
-		fmt.Fprintf(builder, "# %s\n\n", title)
+		fmt.Fprintf(builder, "# %s\n\n", templateTitle(template, opts.TitleBase))
 	}
 
 	// Create a mapping between the section enum and the corresponding markdown function
@@ -151,10 +183,16 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, opt
 		types.ResourcesSection: func(t *types.Template, _ bool) (string, error) {
 			return generateResourcesSection(t)
 		},
+		types.DependenciesSection: func(t *types.Template, _ bool) (string, error) {
+			return generateDependenciesSection(t)
+		},
 		types.ExtensionsSection: func(t *types.Template, _ bool) (string, error) {
 			return generateExtensionsSection(t)
 		},
-		types.ParametersSection:           generateParametersSection,
+		types.ParametersSection: generateParametersSection,
+		types.ParameterFilesSection: func(t *types.Template, _ bool) (string, error) {
+			return generateParameterFilesSection(t)
+		},
 		types.UserDefinedDataTypesSection: generateUserDefinedDataTypesSection,
 		types.UserDefinedFunctionsSection: generateUserDefinedFunctionsSection,
 		types.VariablesSection:            generateVariablesSection,
@@ -183,6 +221,15 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, opt
 	builder.WriteString(result)
 
 	return nil
+}
+
+// templateTitle returns the title of the documentation of a template: its metadata name if it has one,
+// otherwise the path of the Bicep file (see titlePath).
+func templateTitle(template *types.Template, titleBase string) string {
+	if template.Metadata != nil && template.Metadata.Name != nil && *template.Metadata.Name != "" {
+		return *template.Metadata.Name
+	}
+	return titlePath(template.FileName, titleBase)
 }
 
 // titlePath returns the path of the Bicep file as shown in the title, always with forward slashes: relative to
@@ -228,10 +275,16 @@ func estimateMarkdownSize(template *types.Template, sections []types.Section) in
 			baseSize += len(template.Modules) * 100 // Estimate 100 characters per module
 		case types.ResourcesSection:
 			baseSize += len(template.Resources) * 150 // Estimate 150 characters per resource
+		case types.DependenciesSection:
+			if template.Graph != nil {
+				baseSize += 100 + len(template.Graph.Edges)*80 // Estimate 80 characters per edge
+			}
 		case types.ExtensionsSection:
 			baseSize += len(template.Extensions) * 50 // Estimate 50 characters per extension
 		case types.ParametersSection:
 			baseSize += len(template.Parameters) * 50 // Estimate 50 characters per parameter
+		case types.ParameterFilesSection:
+			baseSize += len(template.ParamFiles) * len(template.Parameters) * 30 // Estimate 30 characters per cell
 		case types.UserDefinedDataTypesSection:
 			baseSize += len(template.UserDefinedDataTypes) * 50 // Estimate 50 characters per user-defined type
 		case types.UserDefinedFunctionsSection:

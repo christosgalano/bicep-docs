@@ -1,99 +1,91 @@
 package template
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
 )
 
-func TestBuildBicepTemplate(t *testing.T) {
-	type args struct {
-		bicepFile string
+// fakeToolchain returns a toolchain whose binaries are the fake Bicep CLI (see fake_test.go); mode is set for the test.
+func fakeToolchain(t *testing.T, mode string, viaAz bool) toolchain {
+	t.Helper()
+	t.Setenv(fakeModeEnv, mode)
+	if viaAz {
+		return toolchain{az: os.Args[0]}
 	}
+	return toolchain{bicep: os.Args[0]}
+}
+
+func TestBuildEngine_Compile(t *testing.T) {
 	tests := []struct {
-		name    string
-		args    args
-		wantErr bool
+		name          string
+		mode          string
+		viaAz         bool
+		file          string
+		expected      string
+		expectedError bool
+		expectedPart  string
 	}{
-		{
-			name: "valid_file",
-			args: args{
-				bicepFile: "./testdata/basic.bicep",
-			},
-			wantErr: false,
-		},
-		{
-			name: "invalid_file",
-			args: args{
-				bicepFile: "./testdata/invalid.bicep",
-			},
-			wantErr: true,
-		},
-		{
-			name: "non_existent_file",
-			args: args{
-				bicepFile: "./testdata/non_existent.bicep",
-			},
-			wantErr: true,
-		},
-		{
-			name: "invalid_file_extension",
-			args: args{
-				bicepFile: "./testdata/main.md",
-			},
-			wantErr: true,
-		},
+		{name: "bicep_binary", mode: modeOK, file: "main.bicep", expected: `{"engine":"build"}`},
+		{name: "az_binary", mode: modeOK, viaAz: true, file: "main.bicep", expected: `{"engine":"build"}`},
+		{name: "build_failure_reports_stderr_errors", mode: modeError, file: "main.bicep", expectedError: true, expectedPart: "BCP001"},
+		{name: "invalid_file_extension", mode: modeOK, file: "main.md", expectedError: true, expectedPart: ".bicep"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path, err := BuildBicepTemplate(tt.args.bicepFile)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("BuildBicepTemplate() error = %v, wantErr %v", err, tt.wantErr)
-				return
+			b := newBuildEngine(fakeToolchain(t, tt.mode, tt.viaAz))
+			got, err := b.Compile(tt.file)
+			if (err != nil) != tt.expectedError {
+				t.Fatalf("Compile() error = %v, expected error: %v", err, tt.expectedError)
 			}
-			if err != nil {
-				if err := os.Remove(path); err == nil {
-					t.Fatalf("BuildBicepTemplate() did create file %s", path)
-				}
-			} else {
-				if err := os.Remove(path); err != nil {
-					t.Fatalf("BuildBicepTemplate() did not create file %s", path)
-				}
+			if err != nil && !strings.Contains(err.Error(), tt.expectedPart) {
+				t.Errorf("error %q does not contain %q", err, tt.expectedPart)
+			}
+			if string(got) != tt.expected {
+				t.Errorf("Compile() = %q, want %q", got, tt.expected)
 			}
 		})
 	}
 }
 
-func Test_commandExists(t *testing.T) {
-	type args struct {
-		cmd string
+func TestBuildEngine_Compile_noTool(t *testing.T) {
+	if _, err := newBuildEngine(toolchain{}).Compile("main.bicep"); !errors.Is(err, ErrEngineUnavailable) {
+		t.Errorf("Compile() error = %v, want ErrEngineUnavailable", err)
 	}
+}
+
+func TestBuildEngine_metadata(t *testing.T) {
 	tests := []struct {
-		name string
-		args args
-		want bool
+		name  string
+		tc    func(*testing.T) toolchain
+		want  string
+		wantN string
 	}{
-		{
-			name: "ls",
-			args: args{
-				cmd: "ls",
-			},
-			want: true,
-		},
-		{
-			name: "non_existent_command",
-			args: args{
-				cmd: "some-non-existent-command",
-			},
-			want: false,
-		},
+		{name: "bicep_version", tc: func(t *testing.T) toolchain { return fakeToolchain(t, modeOK, false) }, want: fakeVersion, wantN: "build"},
+		{name: "az_version", tc: func(t *testing.T) toolchain { return fakeToolchain(t, modeOK, true) }, want: fakeVersion, wantN: "build"},
+		{name: "no_tool_unknown_version", tc: func(*testing.T) toolchain { return toolchain{} }, want: unknownVersion, wantN: "build"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := commandExists(tt.args.cmd); got != tt.want {
-				t.Fatalf("commandExists() = %v, want %v", got, tt.want)
+			b := newBuildEngine(tt.tc(t))
+			if got := b.Version(); got != tt.want {
+				t.Errorf("Version() = %q, want %q", got, tt.want)
+			}
+			if got := b.Name(); got != tt.wantN {
+				t.Errorf("Name() = %q, want %q", got, tt.wantN)
+			}
+			if err := b.Close(); err != nil {
+				t.Errorf("Close() = %v", err)
 			}
 		})
+	}
+}
+
+func TestBuildEngine_DeploymentGraph(t *testing.T) {
+	g, err := newBuildEngine(toolchain{}).DeploymentGraph("main.bicep")
+	if !errors.Is(err, ErrGraphUnsupported) || g != nil {
+		t.Errorf("DeploymentGraph() = %v, %v, want ErrGraphUnsupported", g, err)
 	}
 }
 
@@ -138,37 +130,6 @@ func Test_extractErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := extractErrors(tt.stderr); got != tt.want {
 				t.Errorf("extractErrors() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestBuildBicepTemplate_MultipleDiagnostics(t *testing.T) {
-	tests := []struct {
-		name          string
-		bicepFile     string
-		wantSubstring []string
-	}{
-		{
-			name:          "reports_all_error_codes",
-			bicepFile:     "./testdata/multiple_errors.bicep",
-			wantSubstring: []string{"BCP057", "BCP033"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			path, err := BuildBicepTemplate(tt.bicepFile)
-			if err == nil {
-				_ = os.Remove(path)
-				t.Fatal("BuildBicepTemplate() expected error, got nil")
-			}
-			for _, sub := range tt.wantSubstring {
-				if !strings.Contains(err.Error(), sub) {
-					t.Errorf("error %q does not contain %q", err.Error(), sub)
-				}
-			}
-			if strings.Contains(err.Error(), "Warning") {
-				t.Errorf("error %q should not contain warnings", err.Error())
 			}
 		})
 	}

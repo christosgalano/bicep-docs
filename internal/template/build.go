@@ -4,75 +4,99 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 
-	"github.com/google/uuid"
+	"github.com/christosgalano/bicep-docs/internal/types"
 )
 
-// BuildBicepTemplate compiles a Bicep file into an ARM template, stored in the temporary directory.
-// It checks for the 'bicep' or 'az' commands to perform the build.
-// The function returns the path to the generated ARM template file, or an error if the build fails or the necessary commands are not found.
-func BuildBicepTemplate(bicepFile string) (string, error) {
-	// Validate file extension
-	basename := filepath.Base(bicepFile)
-	filename := strings.TrimSuffix(basename, filepath.Ext(basename))
-	extension := filepath.Ext(basename)
-	if extension != ".bicep" {
-		return "", fmt.Errorf("file extension must be '.bicep'")
+// versionRegex extracts the version from the output of 'bicep --version' ("Bicep CLI version 0.49.2 (b34271ac51)").
+var versionRegex = regexp.MustCompile(`\d+\.\d+\.\d+\S*`)
+
+// unknownVersion is reported when the version of the Bicep CLI cannot be determined.
+const unknownVersion = "unknown"
+
+// buildEngine compiles every file with a separate 'bicep build --stdout' (or 'az bicep build --stdout') process.
+type buildEngine struct {
+	tc toolchain
+
+	versionOnce sync.Once
+	version     string
+}
+
+func newBuildEngine(tc toolchain) *buildEngine {
+	return &buildEngine{tc: tc}
+}
+
+// Compile runs 'bicep build <path> --stdout', or, without a Bicep binary, 'az bicep build --file <path> --stdout'.
+func (b *buildEngine) Compile(path string) ([]byte, error) {
+	if err := checkBicepFile(path); err != nil {
+		return nil, err
 	}
-
-	// ARM template file path
-	tmp := os.TempDir()
-	armFile := filepath.Join(tmp, fmt.Sprintf("%s_%s.json", filename, uuid.New().String()))
-
-	// Build Bicep template into an ARM template
-	// 1. If 'bicep' exists, run 'bicep build'
-	// 2. If 'bicep' does not exist, check if 'az' exists
-	// 3. If 'az' exists, run 'az bicep build'
-	// 4. If 'az' does not exist, return an error
 	var cmd *exec.Cmd
 	switch {
-	case commandExists("bicep"):
-		cmd = exec.Command("bicep", "build", bicepFile, "--outfile", armFile)
-	case commandExists("az"):
-		cmd = exec.Command("az", "bicep", "build", "--file", bicepFile, "--outfile", armFile)
+	case b.tc.bicep != "":
+		cmd = exec.Command(b.tc.bicep, "build", path, "--stdout")
+	case b.tc.az != "":
+		cmd = exec.Command(b.tc.az, "bicep", "build", "--file", path, "--stdout")
 	default:
-		return "", fmt.Errorf("error processing %s: neither 'bicep' nor 'az' commands were found", bicepFile)
+		return nil, fmt.Errorf("error processing %s: %w: neither 'bicep' nor 'az' commands were found", path, ErrEngineUnavailable)
 	}
-
-	// Run the command and handle any errors
-	if err := runCommand(cmd); err != nil {
-		return "", err
-	}
-
-	return armFile, nil
+	return runCommand(cmd)
 }
 
-// commandExists checks if a command exists in the system's PATH.
-// It returns true if the command exists, otherwise false.
-func commandExists(cmd string) bool {
-	_, err := exec.LookPath(cmd)
-	return err == nil
+// DeploymentGraph is not supported by the build engine.
+func (*buildEngine) DeploymentGraph(string) (*types.DeploymentGraph, error) {
+	return nil, ErrGraphUnsupported
 }
 
-// runCommand executes the given command and returns an error if the command fails.
+// Name returns "build".
+func (*buildEngine) Name() string { return engineNameBuild }
+
+// Version runs 'bicep --version' (or 'az bicep version') once and returns the version it reports.
+func (b *buildEngine) Version() string {
+	b.versionOnce.Do(func() {
+		b.version = unknownVersion
+		var cmd *exec.Cmd
+		switch {
+		case b.tc.bicep != "":
+			cmd = exec.Command(b.tc.bicep, "--version")
+		case b.tc.az != "":
+			cmd = exec.Command(b.tc.az, "bicep", "version")
+		default:
+			return
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			return
+		}
+		if v := versionRegex.FindString(string(out)); v != "" {
+			b.version = v
+		}
+	})
+	return b.version
+}
+
+// Close does nothing: the build engine holds no resources.
+func (*buildEngine) Close() error { return nil }
+
+// runCommand executes the given command and returns its stdout, or an error if the command fails.
 // The error contains every diagnostic error reported on stderr, or the full stderr if none are labeled as errors.
-func runCommand(cmd *exec.Cmd) error {
-	var stderr bytes.Buffer
+func runCommand(cmd *exec.Cmd) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
-	if err != nil {
+	if err := cmd.Run(); err != nil {
 		if msg := extractErrors(stderr.String()); msg != "" {
-			return errors.New(msg)
+			return nil, errors.New(msg)
 		}
-		return fmt.Errorf("failed to run command: %w", err)
+		return nil, fmt.Errorf("failed to run command: %w", err)
 	}
 
-	return nil
+	return stdout.Bytes(), nil
 }
 
 // extractErrors returns every line of stderr containing "Error" (excluding warning diagnostics whose message

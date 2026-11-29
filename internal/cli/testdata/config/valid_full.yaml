@@ -1,6 +1,7 @@
 input: ./bicep
 output: docs/README.md
 mode: inject
+engine: build
 pattern: "*.bicep"
 include-sections:
   - resources

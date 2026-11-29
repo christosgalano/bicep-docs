@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/christosgalano/bicep-docs/internal/types"
@@ -16,8 +17,10 @@ var (
 		types.UsageSection,
 		types.ModulesSection,
 		types.ResourcesSection,
+		types.DependenciesSection,
 		types.ExtensionsSection,
 		types.ParametersSection,
+		types.ParameterFilesSection,
 		types.UserDefinedDataTypesSection,
 		types.UserDefinedFunctionsSection,
 		types.VariablesSection,
@@ -1163,4 +1166,75 @@ func compareFiles(file1, file2 string) error {
 	}
 
 	return nil
+}
+
+func TestRender_dependenciesAndParameterFiles(t *testing.T) {
+	template := &types.Template{
+		FileName:   "main.bicep",
+		Resources:  []types.Resource{{SymbolicName: "rg", Type: "Microsoft.Resources/resourceGroups"}},
+		Parameters: []types.Parameter{{Name: "name", Type: "string"}},
+		Graph: &types.DeploymentGraph{
+			Nodes: []types.GraphNode{{Name: "rg", Type: "Microsoft.Resources/resourceGroups"}, {Name: "m", Type: "<module>", Module: true, Source: "m.bicep"}},
+			Edges: []types.GraphEdge{{From: "rg", To: "m"}},
+		},
+		ParamFiles: []types.ParamFile{{Path: "dev.bicepparam", Values: map[string]types.ParamValue{"name": {Expression: "'x'"}}}},
+	}
+	tests := []struct {
+		name      string
+		sections  []types.Section
+		wantOrder []string
+		wantNone  []string
+	}{
+		{
+			name:      "default_order",
+			sections:  defaultSections,
+			wantOrder: []string{"## Resources", "## Dependencies", "## Parameters", "## Parameter Files"},
+		},
+		{
+			name:      "follows_the_requested_order",
+			sections:  []types.Section{types.ParameterFilesSection, types.DependenciesSection},
+			wantOrder: []string{"## Parameter Files", "## Dependencies"},
+			wantNone:  []string{"## Resources", "## Parameters\n"},
+		},
+		{
+			name:     "excluded",
+			sections: []types.Section{types.ResourcesSection, types.ParametersSection},
+			wantNone: []string{"## Dependencies", "## Parameter Files"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, _, err := Render(filepath.Join(t.TempDir(), "README.md"), template, &types.Options{Sections: tt.sections, NoTitle: true})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			last := -1
+			for _, h := range tt.wantOrder {
+				i := strings.Index(got, h)
+				if i <= last {
+					t.Errorf("heading %q is missing or out of order in:\n%s", h, got)
+				}
+				last = i
+			}
+			for _, h := range tt.wantNone {
+				if strings.Contains(got, h) {
+					t.Errorf("unexpected %q in:\n%s", h, got)
+				}
+			}
+		})
+	}
+}
+
+func Test_estimateMarkdownSize_dependenciesAndParameterFiles(t *testing.T) {
+	template := &types.Template{
+		Parameters: []types.Parameter{{Name: "a"}, {Name: "b"}},
+		Graph:      &types.DeploymentGraph{Edges: []types.GraphEdge{{From: "a", To: "b"}}},
+		ParamFiles: []types.ParamFile{{Path: "x.bicepparam"}},
+	}
+	base := estimateMarkdownSize(template, nil)
+	for _, section := range []types.Section{types.DependenciesSection, types.ParameterFilesSection} {
+		if got := estimateMarkdownSize(template, []types.Section{section}); got <= base {
+			t.Errorf("estimate with the %s section = %d, want more than %d", section, got, base)
+		}
+	}
 }

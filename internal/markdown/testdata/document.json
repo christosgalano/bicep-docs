@@ -1,0 +1,279 @@
+{
+  "schemaVersion": 1,
+  "title": "storage",
+  "description": "Deploys a storage account.\nSecond line.",
+  "usage": {
+    "snippet": "module reference_name 'path_to_module | container_registry_reference' = {\n  name: 'deployment_name'\n  params: {\n    // Required parameters\n    password:\n\n    // Optional parameters\n    count: 0\n    enabled: false\n    location: 'westeurope'\n    optional: null\n    settings: {\n      a: '<tag>'\n      b: [\n        'x'\n        2\n      ]\n    }\n    sizes: []\n  }\n}"
+  },
+  "modules": [
+    {
+      "symbolicName": "network",
+      "source": "./modules/network.bicep",
+      "condition": "deployNetwork",
+      "batchSize": "2",
+      "description": "Network."
+    }
+  ],
+  "resources": [
+    {
+      "symbolicName": "account",
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "docsUrl": "https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts",
+      "condition": "enabled",
+      "retryOn": "['Conflict'], 2",
+      "onlyIfNotExists": true,
+      "description": "The account."
+    },
+    {
+      "symbolicName": "vnet",
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2023-05-01",
+      "docsUrl": "https://learn.microsoft.com/en-us/azure/templates/microsoft.network/virtualnetworks",
+      "existing": true,
+      "nullIfNotFound": true,
+      "batchSize": "3"
+    },
+    {
+      "symbolicName": "group",
+      "type": "Microsoft.Graph/groups",
+      "apiVersion": "v1.0",
+      "docsUrl": "https://learn.microsoft.com/graph/templates/bicep/reference/groups?view=graph-bicep-1.0"
+    },
+    {
+      "symbolicName": "custom",
+      "type": "Custom",
+      "apiVersion": "1"
+    }
+  ],
+  "dependencies": {
+    "nodes": [
+      {
+        "name": "account",
+        "type": "Microsoft.Storage/storageAccounts"
+      },
+      {
+        "name": "network",
+        "type": "<module>",
+        "module": true,
+        "source": "./modules/network.bicep"
+      },
+      {
+        "name": "vnet",
+        "type": "Microsoft.Network/virtualNetworks",
+        "existing": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "account",
+        "to": "network"
+      },
+      {
+        "from": "vnet",
+        "to": "network"
+      }
+    ]
+  },
+  "extensions": [
+    {
+      "alias": "graph",
+      "provider": "MicrosoftGraph",
+      "version": "1.0.0"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "count",
+      "type": "int",
+      "required": false,
+      "defaultValue": 0,
+      "defaultBicep": "0",
+      "minValue": 0,
+      "maxValue": 10
+    },
+    {
+      "name": "enabled",
+      "type": "bool",
+      "required": false,
+      "defaultValue": false,
+      "defaultBicep": "false"
+    },
+    {
+      "name": "location",
+      "type": "string",
+      "required": false,
+      "description": "The location.",
+      "defaultValue": "westeurope",
+      "defaultBicep": "'westeurope'",
+      "allowedValues": [
+        "westeurope",
+        "northeurope"
+      ],
+      "minLength": 3,
+      "maxLength": 20
+    },
+    {
+      "name": "optional",
+      "type": "string",
+      "required": false,
+      "nullable": true,
+      "defaultBicep": "null"
+    },
+    {
+      "name": "password",
+      "type": "string",
+      "required": true,
+      "secure": true
+    },
+    {
+      "name": "settings",
+      "type": "object",
+      "required": false,
+      "defaultValue": {
+        "a": "<tag>",
+        "b": [
+          "x",
+          2
+        ]
+      },
+      "defaultBicep": "{\n  a: '<tag>'\n  b: [\n    'x'\n    2\n  ]\n}"
+    },
+    {
+      "name": "sizes",
+      "type": "sizeT[]",
+      "required": false,
+      "defaultValue": [],
+      "defaultBicep": "[]"
+    }
+  ],
+  "parameterFiles": {
+    "files": [
+      "dev.bicepparam",
+      "env/prod.bicepparam"
+    ],
+    "parameters": [
+      {
+        "name": "count",
+        "values": [
+          {
+            "file": "dev.bicepparam",
+            "value": "1"
+          }
+        ]
+      },
+      {
+        "name": "enabled"
+      },
+      {
+        "name": "location",
+        "values": [
+          {
+            "file": "env/prod.bicepparam",
+            "value": "'northeurope'",
+            "inheritedFrom": "shared/base.bicepparam"
+          }
+        ]
+      },
+      {
+        "name": "optional"
+      },
+      {
+        "name": "password",
+        "values": [
+          {
+            "file": "env/prod.bicepparam",
+            "secure": true
+          }
+        ]
+      },
+      {
+        "name": "settings"
+      },
+      {
+        "name": "sizes"
+      }
+    ]
+  },
+  "userDefinedTypes": [
+    {
+      "name": "sizeT",
+      "type": "object",
+      "description": "A size.",
+      "sealed": true,
+      "exportable": true,
+      "properties": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "The name.",
+          "minLength": 1
+        },
+        {
+          "name": "tier",
+          "type": "string",
+          "nullable": true,
+          "allowedValues": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "imported",
+      "type": "string",
+      "source": "types.bicep"
+    }
+  ],
+  "userDefinedFunctions": [
+    {
+      "name": "join",
+      "description": "Joins.",
+      "exportable": true,
+      "parameters": [
+        {
+          "name": "left",
+          "type": "string"
+        },
+        {
+          "type": "string[]"
+        }
+      ],
+      "outputType": "string"
+    },
+    {
+      "name": "fromFile",
+      "source": "funcs.bicep",
+      "outputType": "int"
+    }
+  ],
+  "variables": [
+    {
+      "name": "prefix",
+      "description": "The prefix.",
+      "exportable": true
+    },
+    {
+      "name": "suffix"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "id",
+      "type": "string",
+      "description": "The ID."
+    },
+    {
+      "name": "key",
+      "type": "string",
+      "secure": true
+    },
+    {
+      "name": "limited",
+      "type": "int",
+      "nullable": true,
+      "minValue": 1
+    }
+  ]
+}
