@@ -157,7 +157,9 @@ func newRPCEngine(bicep string) (*rpcEngine, error) {
 	}
 	if err != nil {
 		e.kill() // A server that does not answer the handshake is of no use: do not wait for it to exit.
-		_ = e.Close()
+		if closeErr := e.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
 		return nil, fmt.Errorf("%w: bicep jsonrpc handshake failed: %w", ErrEngineUnavailable, err)
 	}
 	return e, nil
@@ -445,7 +447,9 @@ func (e *rpcEngine) exitError(loopErr, waitErr error) error {
 func (e *rpcEngine) Close() error {
 	e.closeOnce.Do(func() {
 		e.closing.Store(true)
-		_ = e.stdin.Close()
+		if err := e.stdin.Close(); err != nil {
+			e.stderr.note(fmt.Sprintf("failed to close the stdin of the server: %v", err))
+		}
 		timer := time.NewTimer(closeTimeout)
 		defer timer.Stop()
 		select {

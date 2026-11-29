@@ -121,11 +121,12 @@ type toolchain struct {
 func discover() (toolchain, error) {
 	var tc toolchain
 	if p := os.Getenv(envBicep); p != "" {
-		info, err := os.Stat(p) //nolint:gosec // The path is chosen by the user.
-		if err != nil || info.IsDir() {
-			return tc, fmt.Errorf("%w: %s=%q is not an existing file", ErrEngineUnavailable, envBicep, p)
+		// LookPath with a path checks the file directly: it must exist and be executable.
+		bicep, err := exec.LookPath(p)
+		if err != nil {
+			return tc, fmt.Errorf("%w: %s=%q is not an executable file", ErrEngineUnavailable, envBicep, p)
 		}
-		tc.bicep = p
+		tc.bicep = bicep
 	} else if p, err := exec.LookPath(bicepBinary); err == nil {
 		tc.bicep = p
 	} else {
@@ -156,10 +157,11 @@ func azManagedBicep() string {
 		name = "bicep.exe"
 	}
 	p := filepath.Join(dir, "bin", name)
-	if info, err := os.Stat(p); err != nil || info.IsDir() { //nolint:gosec // The path is derived from the user's environment.
+	bicep, err := exec.LookPath(p)
+	if err != nil {
 		return ""
 	}
-	return p
+	return bicep
 }
 
 // checkBicepFile returns an error if path is not a '.bicep' file name.
