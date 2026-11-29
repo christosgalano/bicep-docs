@@ -29,7 +29,7 @@ func newRootCmd() *cobra.Command {
 	var resolved settings
 
 	cmd := &cobra.Command{
-		Version: "v1.9.0",
+		Version: "v1.10.0",
 		Use:     "bicep-docs",
 		Short:   "bicep-docs is a command-line tool that generates documentation for Bicep templates.",
 		Long: `bicep-docs is a command-line tool that generates documentation for Bicep templates.
