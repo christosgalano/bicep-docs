@@ -12,12 +12,18 @@ type secureResolver struct {
 	definitions map[string]any
 }
 
+// resourceDerivedMetadataKey is the metadata item that marks a type derived from a resource (resourceInput<'...'> or
+// resourceOutput<'...'>). The compiled template carries only the plain type, so whether the resource schema marks a part
+// of it as secret (e.g. the admin password of a virtual machine) cannot be known.
+const resourceDerivedMetadataKey = "__bicep_resource_derived_type!"
+
 // containsSecure reports whether a value of the given schema (a parameter or a definition of the compiled template)
 // is or contains a secure value: the schema is the type securestring/secureObject itself, or one of the types it is
 // built from is (object properties, array items, additional properties, tuple items, union members), at any depth
 // and through any number of "$ref"s.
 //
-// It fails closed: a "$ref" that cannot be resolved counts as secure, since nothing is known about the type.
+// It fails closed: a "$ref" that cannot be resolved counts as secure, since nothing is known about the type. So does a
+// type derived from a resource, whose secrets the compiled template does not mark (see resourceDerivedMetadataKey).
 // Reference cycles are followed only once.
 func (r *secureResolver) containsSecure(schema any) bool {
 	return r.walk(schema, make(map[string]struct{}))
@@ -46,6 +52,11 @@ var secureSchemaKeywords = []string{itemsKeyword, additionalPropertiesKeyword, "
 func (r *secureResolver) walkObject(schema map[string]any, visited map[string]struct{}) bool {
 	if typ, ok := schema["type"].(string); ok {
 		if lower := strings.ToLower(typ); lower == secureStringType || lower == secureObjectType {
+			return true
+		}
+	}
+	if metadata, ok := schema["metadata"].(map[string]any); ok {
+		if _, derived := metadata[resourceDerivedMetadataKey]; derived {
 			return true
 		}
 	}

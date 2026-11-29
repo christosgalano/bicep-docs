@@ -475,15 +475,7 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 
 		// Add decorator columns if flag is enabled
 		if showAllDecorators {
-			// Format allowed values
-			allowedValues := ""
-			if len(parameter.AllowedValues) > 0 {
-				values := make([]string, len(parameter.AllowedValues))
-				for j, v := range parameter.AllowedValues {
-					values[j] = fmt.Sprintf("`%v`", v)
-				}
-				allowedValues = strings.Join(values, ", ")
-			}
+			allowedValues := allowedValuesCell(&parameter)
 
 			// Format constraint values
 			minLength := ""
@@ -513,6 +505,22 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 	}
 
 	return NewMarkdownTable("Parameters", H2, headers, rows).String(), nil
+}
+
+// allowedValuesCell renders the allowed values of a parameter for the table of parameters.
+// The allowed values of a secure parameter are values it may have, so they are hidden.
+func allowedValuesCell(parameter *types.Parameter) string {
+	if len(parameter.AllowedValues) == 0 {
+		return ""
+	}
+	if parameter.Secure {
+		return paramSecureValue
+	}
+	values := make([]string, len(parameter.AllowedValues))
+	for i, v := range parameter.AllowedValues {
+		values[i] = fmt.Sprintf("`%v`", v)
+	}
+	return strings.Join(values, ", ")
 }
 
 // generateOutputsSection generates the outputs section of the template markdown.

@@ -145,10 +145,14 @@ func fillParameters(doc *types.Document, t *types.Template) {
 	for i := range t.Parameters {
 		p := &t.Parameters[i]
 		value, bicep := parameterDefault(p)
+		allowed := p.AllowedValues
+		if p.Secure {
+			allowed = nil // The allowed values of a secure parameter are values it may have.
+		}
 		doc.Parameters = append(doc.Parameters, types.DocParameter{
 			Name: p.Name, Type: documentType(p.Type, p.Items, t.DefinitionNames), Required: p.IsRequired(), Nullable: p.Nullable,
 			Secure: p.Secure, Description: rawDescription(p.Metadata), DefaultValue: value, DefaultBicep: bicep,
-			AllowedValues: p.AllowedValues, MinLength: p.MinLength, MaxLength: p.MaxLength, MinValue: p.MinValue, MaxValue: p.MaxValue,
+			AllowedValues: allowed, MinLength: p.MinLength, MaxLength: p.MaxLength, MinValue: p.MinValue, MaxValue: p.MaxValue,
 		})
 	}
 }

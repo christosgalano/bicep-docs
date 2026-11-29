@@ -188,7 +188,9 @@ func (ps ParameterStatus) String() string {
 //
 // Secure is set if the parameter is of the ARM type "securestring"/"secureObject" or if its type contains a secure
 // value: a user-defined type (also an imported one) that is secure or has a secure property or item, an array of such
-// a type, an object with a secure property, and so on. Neither a value nor a default of such a parameter is ever shown.
+// a type, an object with a secure property, and so on. It is also set if the type, or a type it is built from, is derived
+// from a resource (resourceInput<'...'>): the compiled template does not say which parts of the resource schema are secret.
+// Neither a value nor a default of such a parameter is ever shown.
 type Parameter struct {
 	Name          string    `json:"-"`
 	Type          string    `json:"-"`

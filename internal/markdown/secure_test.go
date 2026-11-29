@@ -3,6 +3,7 @@ package markdown
 import (
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -310,5 +311,54 @@ func Test_largeIntegersKeepTheirValue(t *testing.T) {
 		if !strings.Contains(output, big) {
 			t.Errorf("%s: missing %s:\n%s", name, big, output)
 		}
+	}
+}
+
+func Test_secureAllowedValuesAreHidden(t *testing.T) {
+	const secretAllowed = "HUNTER2-allowed"
+	allowed := []any{secretAllowed, "other"}
+	tests := []struct {
+		name        string
+		parameter   types.Parameter
+		wantCell    string
+		wantAllowed []any
+	}{
+		{name: "secure_parameter", parameter: types.Parameter{Name: "p", Type: "securestring", Secure: true, AllowedValues: allowed}, wantCell: paramSecureValue},
+		{
+			name:      "secure_type_through_ref",
+			parameter: types.Parameter{Name: "p", Type: "#/definitions/creds", Secure: true, AllowedValues: allowed}, wantCell: paramSecureValue,
+		},
+		{name: "plain_parameter", parameter: types.Parameter{Name: "p", Type: "string", AllowedValues: allowed}, wantCell: "`" + secretAllowed + "`, `other`", wantAllowed: allowed},
+		{name: "secure_without_allowed_values", parameter: types.Parameter{Name: "p", Type: "securestring", Secure: true}, wantCell: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpl := &types.Template{Parameters: []types.Parameter{tt.parameter}}
+			table, err := generateParametersSection(tmpl, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(table, secretAllowed); got != (tt.wantAllowed != nil) {
+				t.Errorf("allowed value in table = %v:\n%s", got, table)
+			}
+			if !strings.Contains(table, "| "+tt.wantCell+" |") {
+				t.Errorf("table missing allowed values cell %q:\n%s", tt.wantCell, table)
+			}
+
+			doc, err := BuildDocument(tmpl, &types.Options{Sections: []types.Section{types.ParametersSection}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(doc.Parameters[0].AllowedValues, tt.wantAllowed) {
+				t.Errorf("AllowedValues = %#v, want %#v", doc.Parameters[0].AllowedValues, tt.wantAllowed)
+			}
+			out, err := RenderJSON(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(out, secretAllowed); got != (tt.wantAllowed != nil) {
+				t.Errorf("allowed value in JSON = %v:\n%s", got, out)
+			}
+		})
 	}
 }

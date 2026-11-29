@@ -524,19 +524,20 @@ func TestParseTemplates(t *testing.T) {
 				Description:  "The existing storage account.",
 			},
 		},
+		// Parameters typed from a resource are secure: the compiled template does not say which parts of the resource schema are secret.
 		Parameters: []types.Parameter{
-			{Name: "accountProps", Type: "resourceInput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
-			{Name: "derived", Type: "#/definitions/derivedT", Metadata: &types.Metadata{Description: strPtr("A type reference.")}},
+			{Name: "accountProps", Secure: true, Type: "resourceInput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
+			{Name: "derived", Secure: true, Type: "#/definitions/derivedT", Metadata: &types.Metadata{Description: strPtr("A type reference.")}},
 			{
-				Name: "ipRules", Type: "array", Metadata: &types.Metadata{Description: strPtr("IP rules.")},
+				Name: "ipRules", Secure: true, Type: "array", Metadata: &types.Metadata{Description: strPtr("IP rules.")},
 				Items: &types.Items{Type: strPtr("resourceInput<'" + stg + "'>.properties.networkAcls.ipRules[*]")},
 			},
 			{
-				Name: "networkAcls", Type: "resourceInput<'" + stg + "'>.properties.networkAcls", Nullable: true,
+				Name: "networkAcls", Secure: true, Type: "resourceInput<'" + stg + "'>.properties.networkAcls", Nullable: true,
 				Metadata: &types.Metadata{Description: strPtr("Optional network ACLs.")},
 			},
-			{Name: "skuName", Type: "resourceInput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
-			{Name: "tagValue", Type: "resourceInput<'" + stg + "'>.tags.*", Metadata: &types.Metadata{Description: strPtr("A tag value.")}},
+			{Name: "skuName", Secure: true, Type: "resourceInput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
+			{Name: "tagValue", Secure: true, Type: "resourceInput<'" + stg + "'>.tags.*", Metadata: &types.Metadata{Description: strPtr("A tag value.")}},
 		},
 		Outputs: []types.Output{
 			{Name: "properties", Type: "resourceOutput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
@@ -1494,6 +1495,9 @@ func compareParameters(t *testing.T, got, want []types.Parameter) {
 		}
 		if got[i].Type != want[i].Type {
 			t.Errorf("Parameter[%d].Type = %v, want %v", i, got[i].Type, want[i].Type)
+		}
+		if got[i].Secure != want[i].Secure {
+			t.Errorf("Parameter[%d].Secure = %v, want %v", i, got[i].Secure, want[i].Secure)
 		}
 
 		if want[i].Items != nil && (got[i].Items == nil || !reflect.DeepEqual(got[i].Items.Type, want[i].Items.Type)) {

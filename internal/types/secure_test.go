@@ -32,7 +32,17 @@ const secureTemplate = `{
     "plainList": {"type": "array", "items": {"$ref": "#/definitions/plain"}},
     "plainDict": {"$ref": "#/definitions/plainDict"},
     "anyType":  {},
-    "literal":  {"$ref": "#/definitions/lit"}
+    "literal":  {"$ref": "#/definitions/lit"},
+    "derivedDirect": {"type": "string", "metadata": {"__bicep_resource_derived_type!": {"source": "Microsoft.Compute/virtualMachines@2024-07-01#properties/osProfile/adminPassword"}}},
+    "derivedObject": {"type": "object", "metadata": {"__bicep_resource_derived_type!": {"source": "Microsoft.Compute/virtualMachines@2024-07-01#properties/properties/properties/osProfile"}}},
+    "derivedInline": {"type": "object", "properties": {"os": {"type": "object", "metadata": {"__bicep_resource_derived_type!": {"source": "x#properties"}}}}},
+    "derivedArray": {"type": "array", "items": {"type": "object", "metadata": {"__bicep_resource_derived_type!": {"source": "x#properties"}}}},
+    "derivedViaRef": {"$ref": "#/definitions/derivedWrap"},
+    "derivedArrayOfRef": {"type": "array", "items": {"$ref": "#/definitions/derivedWrap"}},
+    "derivedTuple": {"type": "array", "prefixItems": [{"type": "string"}, {"type": "string", "metadata": {"__bicep_resource_derived_type!": {"source": "x#properties"}}}], "items": false},
+    "derivedDict": {"type": "object", "properties": {}, "additionalProperties": {"type": "string", "metadata": {"__bicep_resource_derived_type!": {"source": "x#properties"}}}},
+    "derivedUnion": {"type": "object", "discriminator": {"propertyName": "kind", "mapping": {"a": {"$ref": "#/definitions/derivedWrap"}}}},
+    "plainWithMetadata": {"type": "string", "metadata": {"description": "plain"}}
   },
   "definitions": {
     "secretString": {"type": "securestring"},
@@ -49,7 +59,8 @@ const secureTemplate = `{
     "loopSecret": {"type": "object", "properties": {"next": {"$ref": "#/definitions/loopSecret"}, "pw": {"type": "securestring"}}},
     "plain":  {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "int"}}},
     "plainDict": {"type": "object", "properties": {}, "additionalProperties": {"type": "string"}},
-    "lit":    {"type": "string", "allowedValues": ["a", "b"]}
+    "lit":    {"type": "string", "allowedValues": ["a", "b"]},
+    "derivedWrap": {"type": "object", "properties": {"os": {"type": "object", "metadata": {"__bicep_resource_derived_type!": {"source": "x#properties"}}}}}
   }
 }`
 
@@ -83,6 +94,16 @@ func TestTemplate_UnmarshalJSON_SecureParameters(t *testing.T) {
 		{name: "plain_dictionary", param: "plainDict", secure: false},
 		{name: "any_type", param: "anyType", secure: false},
 		{name: "string_literal_union", param: "literal", secure: false},
+		{name: "resource_derived_string", param: "derivedDirect", secure: true},
+		{name: "resource_derived_object", param: "derivedObject", secure: true},
+		{name: "resource_derived_property_of_inline_object", param: "derivedInline", secure: true},
+		{name: "array_of_resource_derived_items", param: "derivedArray", secure: true},
+		{name: "resource_derived_property_through_ref", param: "derivedViaRef", secure: true},
+		{name: "array_of_refs_with_resource_derived_property", param: "derivedArrayOfRef", secure: true},
+		{name: "tuple_with_resource_derived_item", param: "derivedTuple", secure: true},
+		{name: "dictionary_of_resource_derived_values", param: "derivedDict", secure: true},
+		{name: "union_member_with_resource_derived_property", param: "derivedUnion", secure: true},
+		{name: "metadata_without_resource_derived_marker", param: "plainWithMetadata", secure: false},
 	}
 
 	var template Template
