@@ -28,6 +28,7 @@
   - [GitHub Action](#github-action)
   - [pre-commit hook](#pre-commit-hook)
 - [bicep-docs vs bicep docs generate](#bicep-docs-vs-bicep-docs-generate)
+- [Upgrading to v1.10](#upgrading-to-v110)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -693,6 +694,20 @@ Bicep v0.47 and later ships an experimental `bicep docs generate` command. bicep
 - an inject mode that updates only a marked region of an existing file
 - `--check` for drift detection in CI, together with a GitHub Action and a pre-commit hook
 - documenting non-exported variables and functions as well
+- a dependency diagram and a matrix of the `.bicepparam` files that use the template
+- a Usage snippet in Bicep syntax that compiles as written
+- JSON output and Go custom templates over a versioned documentation model
+
+## Upgrading to v1.10
+
+v1.10 adds two sections to the default output, so existing documentation changes once:
+
+- **Dependencies** appears for every template with at least one dependency between its resources and modules.
+- **Parameter Files** appears for every template targeted by a `.bicepparam` file under the input directory.
+
+Regenerate the documentation after upgrading, or exclude the sections (`--exclude-sections dependencies,parameter-files`, or `exclude-sections` in the config file) to keep it as it was. If you use the GitHub Action, pin its `version` input so a new release never changes your `--check` result unexpectedly.
+
+The dependencies section needs the `jsonrpc` engine (Bicep CLI 0.29.45 or later, the default when available). With the `build` engine, a normal run skips the section with a warning, and `--check` fails instead of comparing against a different document.
 
 ## Contributing
 
