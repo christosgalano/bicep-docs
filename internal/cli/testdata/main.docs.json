@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "title": "test",
+  "description": "This is a test template.",
+  "usage": {
+    "snippet": "module reference_name 'path_to_module | container_registry_reference' = {\n  name: 'deployment_name'\n  params: {\n    // Required parameters\n\n    // Optional parameters\n    test_parameter: 'test'\n  }\n}"
+  },
+  "resources": [
+    {
+      "symbolicName": "test_resource",
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "docsUrl": "https://learn.microsoft.com/en-us/azure/templates/microsoft.storage/storageaccounts",
+      "description": "This is a test resource."
+    }
+  ],
+  "parameters": [
+    {
+      "name": "test_parameter",
+      "type": "string",
+      "required": false,
+      "description": "This is a test parameter.",
+      "defaultValue": "test",
+      "defaultBicep": "'test'"
+    }
+  ],
+  "variables": [
+    {
+      "name": "test_variable",
+      "description": "This is a test variable."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "test_output",
+      "type": "string",
+      "description": "This is a test output."
+    }
+  ]
+}

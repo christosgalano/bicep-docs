@@ -16,6 +16,7 @@ import (
 // CLI constants.
 const (
 	defaultOutput   = "README.md"
+	stdoutOutput    = "-" // Output value that writes the documentation to stdout.
 	defaultSections = "description,usage,modules,resources,dependencies,extensions,parameters,parameter-files,uddts,udfs,variables,outputs"
 )
 
@@ -33,17 +34,34 @@ func newRootCmd() *cobra.Command {
 		Short:   "bicep-docs is a command-line tool that generates documentation for Bicep templates.",
 		Long: `bicep-docs is a command-line tool that generates documentation for Bicep templates.
 
-It parses Bicep files or directories to produce Markdown documentation. For directories,
+It parses Bicep files or directories to produce Markdown (or JSON) documentation. For directories,
 it processes all main.bicep files, creating README.md in each directory containing a main.bicep file.
 For a single Bicep file, it generates the file given by --output (or the config file's output key). Without one,
 the default is README.md in the current directory, or, if the input file comes from the config file, README.md
 in the directory of that input file.
 
+Use --output - (or output: "-" in the config file) to write the documentation of a single Bicep file to stdout
+instead of a file. It is an error with directory input and with --check; the output mode does not matter, as there
+is nothing to inject into. Verbose messages then go to stderr.
+
+Output format (--format):
+  markdown  the built-in Markdown layout, or the one of a custom template (default)
+  json      the documentation model as JSON (schemaVersion 1), with 2-space indentation; written as is, without
+            markers, so --mode inject is an error. Sections still select what is included.
+            The default output is <name>.docs.json (main.bicep -> main.docs.json), next to the template for
+            directory input and in the current directory (or next to the input from the config file) for a file
+            input; README.md is never used.
+
+Custom template (--template <file>): a Go text/template executed with the same model as the JSON output
+(.Title, .Description, .Parameters, ...) instead of the built-in Markdown layout. The result is treated like
+generated Markdown (modes, markers, --check, line endings). With --no-title, .Title is empty. It cannot be combined
+with --format json. Functions: join, code, mdEscape, default, toJSON, bicepLiteral, lower, upper, trim.
+
 Settings can also be provided in a YAML config file (--config, or .bicep-docs.yaml / .bicep-docs.yml in
 the current directory). Flags set on the command line take precedence over the config file, which takes
-precedence over the defaults. Keys: input, output, mode, pattern, engine, include-sections, exclude-sections,
-show-all-decorators, no-title, verbose (--check is command-line only). Relative input and output paths
-in the config file are resolved against the directory of the config file. Setting --include-sections or
+precedence over the defaults. Keys: input, output, mode, format, template, pattern, engine, include-sections,
+exclude-sections, show-all-decorators, no-title, verbose (--check is command-line only). Relative input, output
+and template paths in the config file are resolved against the directory of the config file. Setting --include-sections or
 --exclude-sections on the command line replaces both section keys of the config file.
 
 Use --pattern (directory input only) to select other files than main.bicep, e.g. --pattern '*.bicep'.
@@ -86,7 +104,12 @@ Azure CLI or Bicep CLI need to be installed.
 				return err
 			}
 			if s.opts.Verbose && configPath != "" {
-				fmt.Printf("Using config file %s\n", configPath)
+				// Stdout carries the documentation when the output is "-".
+				info := os.Stdout
+				if s.output == stdoutOutput {
+					info = os.Stderr
+				}
+				fmt.Fprintf(info, "Using config file %s\n", configPath)
 			}
 			resolved = s
 			return nil
@@ -114,8 +137,8 @@ func registerFlags(flags *pflag.FlagSet) {
 	flags.StringP("input", "i", "", "input Bicep file or directory (required, here or in the config file)")
 	flags.StringP(
 		"output", "o", defaultOutput,
-		"output Markdown file; ignored if input is a directory; "+
-			"default: README.md in the current directory (in the input file's directory if the input comes from the config file)",
+		"output file, or - for stdout; ignored if input is a directory; "+
+			"default: README.md (<name>.docs.json with --format json) in the current directory (in the input file's directory if the input comes from the config file)",
 	)
 	flags.StringP("config", "c", "", "config file (YAML); defaults to .bicep-docs.yaml or .bicep-docs.yml in the current directory, if present")
 	flags.BoolP("verbose", "V", false, "verbose output")
@@ -134,6 +157,15 @@ func registerFlags(flags *pflag.FlagSet) {
 		"how to write the output file: auto (inject if markers are present, otherwise replace), "+
 			"replace (overwrite the file), inject (update only the content between the "+
 			"<!-- BEGIN_BICEP_DOCS --> and <!-- END_BICEP_DOCS --> markers)",
+	)
+	flags.String(
+		"format", string(types.FormatMarkdown),
+		"output format: markdown (built-in layout or --template) or json (the documentation model; written as is, --mode inject is not valid)",
+	)
+	flags.String(
+		"template", "",
+		"custom Go text/template file that renders the Markdown instead of the built-in layout; "+
+			"it is executed with the documentation model of --format json; not valid with --format json",
 	)
 	flags.String(
 		"engine", string(types.EngineAuto),

@@ -39,11 +39,7 @@ func generateParameterFilesSection(template *types.Template) (string, error) {
 	}
 
 	dir := filepath.Dir(template.FileName)
-	columns := make([]paramColumn, len(template.ParamFiles))
-	for i, pf := range template.ParamFiles {
-		columns[i] = paramColumn{path: relSlashPath(dir, pf.Path), values: pf.Values}
-	}
-	slices.SortStableFunc(columns, func(a, b paramColumn) int { return strings.Compare(a.path, b.path) })
+	columns := paramColumns(template)
 
 	headers := make([]string, 0, len(columns)+1)
 	headers = append(headers, "Parameter")
@@ -79,6 +75,17 @@ func generateParameterFilesSection(template *types.Template) (string, error) {
 		sb.WriteString("\n" + paramInheritedTag + " Inherited from " + codeSpan(b) + "\n")
 	}
 	return sb.String(), nil
+}
+
+// paramColumns returns the parameter files of the template as columns, sorted by their path relative to the template.
+func paramColumns(template *types.Template) []paramColumn {
+	dir := filepath.Dir(template.FileName)
+	columns := make([]paramColumn, len(template.ParamFiles))
+	for i, pf := range template.ParamFiles {
+		columns[i] = paramColumn{path: relSlashPath(dir, pf.Path), values: pf.Values}
+	}
+	slices.SortStableFunc(columns, func(a, b paramColumn) int { return strings.Compare(a.path, b.path) })
+	return columns
 }
 
 // paramCell renders the value of parameter p in a parameter file; set is false if the file does not set it.

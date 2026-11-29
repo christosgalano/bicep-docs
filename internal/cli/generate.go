@@ -25,6 +25,13 @@ var ErrNoMatches = errors.New("no matching files found")
 // ErrOutOfDate is returned in check mode when at least one output file is missing or differs from the generated content.
 var ErrOutOfDate = errors.New("file(s) out of date; run bicep-docs to update")
 
+// ErrStdoutDirectory is returned when the output is stdout (-o -) and the input is a directory: the documentation of
+// several templates cannot be told apart in one stream.
+var ErrStdoutDirectory = errors.New("output to stdout (-o -) requires a Bicep file as input, not a directory")
+
+// ErrStdoutCheck is returned when the output is stdout (-o -) in check mode: there is no file to compare.
+var ErrStdoutCheck = errors.New("--check cannot be used with output to stdout (-o -)")
+
 // ErrGraphUnavailable is returned in check mode when the dependencies section is requested but the engine cannot provide
 // the deployment graph (the build engine): the documentation could not be compared without the section.
 var ErrGraphUnavailable = errors.New("dependencies section unavailable")
@@ -35,7 +42,9 @@ var ErrGraphUnavailable = errors.New("dependencies section unavailable")
 // (default 'main.bicep') in the directory tree. An explicit pattern (opts.PatternExplicit) with a file input is an error.
 // If the input is a Bicep file, it generates documentation for that file only.
 //
-// The output is used only when the input is a Bicep file; in other cases it is always set to 'README.md'.
+// The output is used only when the input is a Bicep file; in other cases it is always set to 'README.md'
+// ('<stem>.docs.json' with the JSON format). The output "-" writes the documentation of a Bicep file to stdout
+// instead (an error for a directory or in check mode); the output mode does not matter then, as there is nothing to inject into.
 // For a directory input, titles of templates without a name are relative to opts.TitleBase, which defaults to the input directory.
 //
 // The opts carry the remaining settings: the sections to include, verbosity,
@@ -46,6 +55,12 @@ var ErrGraphUnavailable = errors.New("dependencies section unavailable")
 //
 // A nil opts is treated as the zero Options.
 func GenerateDocs(input, output string, opts *types.Options) error {
+	return generateDocs(input, output, opts, os.Stdout, os.Stderr)
+}
+
+// generateDocs implements GenerateDocs. The documentation of "-o -" is written to stdout; warnings and the list of
+// out-of-date files go to stderr. Informational messages (verbose mode) go to stdout, or to stderr if stdout carries the documentation.
+func generateDocs(input, output string, opts *types.Options, stdout, stderr io.Writer) error {
 	if opts == nil {
 		opts = &types.Options{}
 	}
@@ -54,6 +69,9 @@ func GenerateDocs(input, output string, opts *types.Options) error {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("no such file or directory %q", input)
 		}
+		return err
+	}
+	if err := validateRun(output, f.IsDir(), opts); err != nil {
 		return err
 	}
 
@@ -65,18 +83,45 @@ func GenerateDocs(input, output string, opts *types.Options) error {
 			dirOpts.TitleBase = input
 			opts = &dirOpts
 		}
-		return generateDocsFromDirectory(input, opts, os.Stderr)
+		return generateDocsFromDirectory(input, opts, stderr)
 	}
 	if opts.PatternExplicit {
 		return ErrPatternWithFile
 	}
-	return generateDocsFromBicepFile(input, output, opts, os.Stderr)
+	if output == stdoutOutput {
+		return generateDocsToStdout(input, opts, stdout, stderr)
+	}
+	return generateDocsFromBicepFile(input, output, opts, stderr)
+}
+
+// validateRun reports options that cannot be combined: see markdown.ValidateOptions, a custom template that cannot be
+// parsed, and output to stdout with a directory input or in check mode.
+func validateRun(output string, isDir bool, opts *types.Options) error {
+	if err := markdown.ValidateOptions(opts); err != nil {
+		return err
+	}
+	if opts.Template != "" {
+		if err := markdown.ValidateTemplate(opts.Template); err != nil {
+			return err
+		}
+	}
+	if output != stdoutOutput {
+		return nil
+	}
+	switch {
+	case isDir:
+		return ErrStdoutDirectory
+	case opts.Check:
+		return ErrStdoutCheck
+	default:
+		return nil
+	}
 }
 
 // generateDocsFromDirectory processes the directory and its subdirectories recursively.
 //
 // Every '.bicep' file whose name matches opts.Pattern (default 'main.bicep') gets a Markdown file in the
-// same directory: 'README.md' for 'main.bicep', '<stem>.md' otherwise.
+// same directory: 'README.md' for 'main.bicep', '<stem>.md' otherwise (see outputFileName; JSON: '<stem>.docs.json').
 // Hidden subdirectories are skipped.
 //
 // In check mode the out-of-date files are listed on stderr, also when another file fails to build.
@@ -103,12 +148,12 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 		fmt.Fprintf(stderr, "warning: no files matching %q found under %s\n", pattern, dirPath)
 		return nil
 	}
-	targets, err := planTargets(matches)
+	targets, err := planTargets(matches, opts.Format)
 	if err != nil {
 		return err
 	}
 
-	engine, err := openEngine(opts)
+	engine, err := openEngine(opts, os.Stdout)
 	if err != nil {
 		return err
 	}
@@ -122,11 +167,11 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 	for _, t := range targets {
 		g.Go(func() error {
 			if !opts.Check {
-				return r.writeDocs(engine, t.bicep, t.markdown)
+				return r.writeDocs(engine, t.bicep, t.output)
 			}
-			isStale, err := r.checkBicepFile(engine, t.bicep, t.markdown)
+			isStale, err := r.checkBicepFile(engine, t.bicep, t.output)
 			if isStale {
-				stale.add(t.markdown)
+				stale.add(t.output)
 			}
 			return err
 		})
@@ -148,13 +193,36 @@ func generateDocsFromDirectory(dirPath string, opts *types.Options, stderr io.Wr
 
 // generateDocsFromBicepFile processes a single Bicep template with an engine of its own (one engine per run);
 // see processBicepFile for what it does. Warnings and the list of out-of-date files are written to stderr.
-func generateDocsFromBicepFile(bicepFile, markdownFile string, opts *types.Options, stderr io.Writer) error {
-	engine, err := openEngine(opts)
+func generateDocsFromBicepFile(bicepFile, outputFile string, opts *types.Options, stderr io.Writer) error {
+	engine, err := openEngine(opts, os.Stdout)
 	if err != nil {
 		return err
 	}
 	defer engine.Close()
-	return newRun(opts, "", stderr).processBicepFile(engine, bicepFile, markdownFile)
+	return newRun(opts, "", stderr).processBicepFile(engine, bicepFile, outputFile)
+}
+
+// generateDocsToStdout writes the documentation of a single Bicep template to stdout instead of a file.
+// Nothing else goes to stdout: verbose messages and warnings are written to stderr.
+func generateDocsToStdout(bicepFile string, opts *types.Options, stdout, stderr io.Writer) error {
+	engine, err := openEngine(opts, stderr)
+	if err != nil {
+		return err
+	}
+	defer engine.Close()
+
+	tmpl, err := newRun(opts, "", stderr).loadTemplate(engine, bicepFile)
+	if err != nil {
+		return err
+	}
+	content, err := markdown.Generate(tmpl, opts)
+	if err != nil {
+		return fmt.Errorf("error processing %s: %w", bicepFile, err)
+	}
+	if _, err := io.WriteString(stdout, content); err != nil {
+		return fmt.Errorf("failed to write to stdout: %w", err)
+	}
+	return nil
 }
 
 // run holds the settings and the state shared by all the templates of one run.
@@ -178,19 +246,19 @@ func (r *run) hasSection(section types.Section) bool {
 	return slices.Contains(r.opts.Sections, section)
 }
 
-// openEngine creates the engine selected by opts.Engine. In verbose mode it announces the Bicep version and the engine.
-// The caller must Close it.
-func openEngine(opts *types.Options) (template.Engine, error) {
+// openEngine creates the engine selected by opts.Engine. In verbose mode it announces the Bicep version and the engine
+// on info. The caller must Close it.
+func openEngine(opts *types.Options, info io.Writer) (template.Engine, error) {
 	var verbose io.Writer
 	if opts.Verbose {
-		verbose = os.Stdout
+		verbose = info
 	}
 	engine, err := template.NewEngine(opts.Engine, verbose)
 	if err != nil {
 		return nil, err
 	}
 	if opts.Verbose {
-		fmt.Printf("Using Bicep %s (%s)\n", engine.Version(), engine.Name())
+		fmt.Fprintf(info, "Using Bicep %s (%s)\n", engine.Version(), engine.Name())
 	}
 	return engine, nil
 }
@@ -211,50 +279,50 @@ func openEngine(opts *types.Options) (template.Engine, error) {
 // BEGIN/END markers is updated, depending on opts.Mode.
 //
 // In check mode (opts.Check) the file is only compared, never written; see checkBicepFile.
-func (r *run) processBicepFile(engine template.Engine, bicepFile, markdownFile string) error {
+func (r *run) processBicepFile(engine template.Engine, bicepFile, outputFile string) error {
 	if r.opts.Check {
-		stale, err := r.checkBicepFile(engine, bicepFile, markdownFile)
+		stale, err := r.checkBicepFile(engine, bicepFile, outputFile)
 		if err != nil {
 			return err
 		}
 		if stale {
-			return reportOutOfDate(r.stderr, []string{markdownFile})
+			return reportOutOfDate(r.stderr, []string{outputFile})
 		}
 		return nil
 	}
-	return r.writeDocs(engine, bicepFile, markdownFile)
+	return r.writeDocs(engine, bicepFile, outputFile)
 }
 
 // writeDocs creates/updates the Markdown file of a Bicep template (a normal, non-check run).
-func (r *run) writeDocs(engine template.Engine, bicepFile, markdownFile string) error {
+func (r *run) writeDocs(engine template.Engine, bicepFile, outputFile string) error {
 	tmpl, err := r.loadTemplate(engine, bicepFile)
 	if err != nil {
 		return err
 	}
 
 	// Create/Update Markdown file
-	if err := markdown.CreateFile(markdownFile, tmpl, r.opts); err != nil {
+	if err := markdown.CreateFile(outputFile, tmpl, r.opts); err != nil {
 		return fmt.Errorf("error processing %s: %w", bicepFile, err)
 	}
 
 	return nil
 }
 
-// checkBicepFile reports whether markdownFile is missing or differs from what a normal run would write.
+// checkBicepFile reports whether outputFile is missing or differs from what a normal run would write.
 // It never writes anything. In verbose mode an up-to-date file is announced on stdout.
-func (r *run) checkBicepFile(engine template.Engine, bicepFile, markdownFile string) (stale bool, err error) {
+func (r *run) checkBicepFile(engine template.Engine, bicepFile, outputFile string) (stale bool, err error) {
 	tmpl, err := r.loadTemplate(engine, bicepFile)
 	if err != nil {
 		return false, err
 	}
 
-	_, stale, err = markdown.Render(markdownFile, tmpl, r.opts)
+	_, stale, err = markdown.Render(outputFile, tmpl, r.opts)
 	if err != nil {
 		return false, fmt.Errorf("error processing %s: %w", bicepFile, err)
 	}
 
 	if !stale && r.opts.Verbose {
-		fmt.Printf("%s: up to date\n", markdownFile)
+		fmt.Printf("%s: up to date\n", outputFile)
 	}
 	return stale, nil
 }

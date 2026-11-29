@@ -33,14 +33,24 @@ const (
 	graphBetaVersion = "beta"            // Beta API version of Microsoft Graph, which is also the name of its reference view.
 	graphV1Version   = "v1.0"            // Stable API version of Microsoft Graph.
 
+	// ARM types that are special to the documentation.
+	secureStringType = "securestring"
+	secureObjectType = "secureobject" // Lower case: the type is compared case-insensitively.
+	stringType       = "string"
+	objectType       = "object"
+	arrayType        = "array"
+
 	usageParamsIndent = 2      // Nesting level of the parameters inside the module block of the usage example.
 	usageBlockIndent  = "    " // Indentation of the parameters inside the module block of the usage example.
 
+	// Prefix of the notes that follow the usage example (a Markdown block quote).
+	usageNotePrefix = "> Note: "
+
 	// Note appended to the usage example when a default value is shown as a quoted ARM expression.
-	usageFallbackNote = "> Note: Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax."
+	usageFallbackNote = usageNotePrefix + "Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax."
 
 	// Note appended to the usage example when parameters are commented out because their default uses utcNow() or newGuid().
-	usageDefaultOnlyNote = "> Note: Commented-out parameters have defaults that use utcNow() or newGuid(), " +
+	usageDefaultOnlyNote = usageNotePrefix + "Commented-out parameters have defaults that use utcNow() or newGuid(), " +
 		"which Bicep only allows in parameter default values; omit them to use the default."
 )
 
@@ -303,25 +313,35 @@ func resourceRow(resource *types.Resource, cols resourceColumns) []string {
 	return append(row, description)
 }
 
-// resourceTypeLink renders the type of a resource as a link to its reference documentation.
-// ARM resource types link to the Azure resource reference, Microsoft Graph types to the Microsoft Graph Bicep reference
-// (the view depends on the API version, "v1.0" or "beta").
-// Types of other extensions, which have no documentation URL pattern, are rendered as plain text.
+// resourceTypeLink renders the type of a resource as a link to its reference documentation (see resourceDocsURL).
+// Types without a documentation URL are rendered as plain text.
 func resourceTypeLink(resource *types.Resource) string {
-	namespace, _, _ := strings.Cut(resource.Type, "/")
-	if !strings.Contains(namespace, ".") {
+	url := resourceDocsURL(resource)
+	if url == "" {
 		return resource.Type
 	}
+	return fmt.Sprintf("[%s](%s)", resource.Type, url)
+}
+
+// resourceDocsURL returns the URL of the reference documentation of the type of a resource.
+// ARM resource types link to the Azure resource reference, Microsoft Graph types to the Microsoft Graph Bicep reference
+// (the view depends on the API version, "v1.0" or "beta").
+// Types of other extensions, which have no documentation URL pattern, have none: the result is empty.
+func resourceDocsURL(resource *types.Resource) string {
+	namespace, _, _ := strings.Cut(resource.Type, "/")
+	if !strings.Contains(namespace, ".") {
+		return ""
+	}
 	if !strings.EqualFold(namespace, graphNamespace) {
-		return fmt.Sprintf("[%s](https://learn.microsoft.com/en-us/azure/templates/%s)", resource.Type, strings.ToLower(resource.Type))
+		return "https://learn.microsoft.com/en-us/azure/templates/" + strings.ToLower(resource.Type)
 	}
 
 	view, ok := graphViews[resource.APIVersion]
 	if !ok {
-		return resource.Type
+		return ""
 	}
 	name := resource.Type[strings.LastIndex(resource.Type, "/")+1:]
-	return fmt.Sprintf("[%s](https://learn.microsoft.com/graph/templates/bicep/reference/%s?view=graph-bicep-%s)", resource.Type, strings.ToLower(name), view)
+	return fmt.Sprintf("https://learn.microsoft.com/graph/templates/bicep/reference/%s?view=graph-bicep-%s", strings.ToLower(name), view)
 }
 
 // generateExtensionsSection converts a template's extensions into a markdown table.
@@ -788,11 +808,24 @@ func generateVariablesSection(template *types.Template, showAllDecorators bool) 
 // The default values of the optional parameters are rendered in Bicep syntax (see toBicepLiteral);
 // if any of them is an ARM expression that cannot be converted, usageFallbackNote follows the code block.
 func generateUsageSection(template *types.Template) (string, error) {
-	var builder strings.Builder
+	snippet, notes := usageExample(template)
 
+	var builder strings.Builder
 	builder.WriteString("## Usage\n\n")
 	builder.WriteString("Here is a basic example of how to use this Bicep module:\n\n")
 	builder.WriteString("```bicep\n")
+	builder.WriteString(snippet + "\n")
+	builder.WriteString("```\n")
+	for _, note := range notes {
+		builder.WriteString("\n" + usageNotePrefix + note + "\n")
+	}
+	return builder.String(), nil
+}
+
+// usageExample returns the Bicep code of the usage example of the template (without a trailing line break)
+// and the notes that go with it, in the order they are shown.
+func usageExample(template *types.Template) (snippet string, notes []string) {
+	var builder strings.Builder
 	builder.WriteString("module reference_name 'path_to_module | container_registry_reference' = {\n")
 	builder.WriteString("  name: 'deployment_name'\n")
 	builder.WriteString("  params: {\n")
@@ -823,17 +856,15 @@ func generateUsageSection(template *types.Template) (string, error) {
 		builder.WriteString(usageBlockIndent + line + "\n")
 	}
 	builder.WriteString("  }\n")
-	builder.WriteString("}\n")
-	builder.WriteString("```\n")
+	builder.WriteString("}")
 
 	if hasFallback {
-		builder.WriteString("\n" + usageFallbackNote + "\n")
+		notes = append(notes, strings.TrimPrefix(usageFallbackNote, usageNotePrefix))
 	}
 	if hasDefaultOnly {
-		builder.WriteString("\n" + usageDefaultOnlyNote + "\n")
+		notes = append(notes, strings.TrimPrefix(usageDefaultOnlyNote, usageNotePrefix))
 	}
-
-	return builder.String(), nil
+	return builder.String(), notes
 }
 
 // generateDescriptionSection generates the description section of a template.
@@ -895,10 +926,10 @@ func extractType(t string, items *types.Items, definitionNames map[string]string
 	}
 
 	switch strings.ToLower(t) {
-	case "securestring":
-		return "string (secure)"
-	case "secureobject":
-		return "object (secure)"
+	case secureStringType:
+		return stringType + " (secure)"
+	case secureObjectType:
+		return objectType + " (secure)"
 	}
 
 	// Handle UDDTs
@@ -908,7 +939,7 @@ func extractType(t string, items *types.Items, definitionNames map[string]string
 	}
 
 	// Handle arrays with item type info
-	if t == "array" && items != nil {
+	if t == arrayType && items != nil {
 		// Handle items with type
 		if items.Type != nil {
 			if isResourceDerivedType(*items.Type) {

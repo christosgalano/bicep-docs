@@ -36,6 +36,34 @@ func (m Mode) String() string {
 	return string(m)
 }
 
+// ErrInvalidFormat is returned when a string is not a valid output format.
+var ErrInvalidFormat = errors.New("invalid format")
+
+// Format selects the format of the generated documentation.
+type Format string
+
+const (
+	// FormatMarkdown renders the documentation as Markdown (the built-in layout or a custom template).
+	FormatMarkdown Format = "markdown"
+	// FormatJSON renders the documentation model (see Document) as indented JSON.
+	FormatJSON Format = "json"
+)
+
+// ParseFormat converts a string to its corresponding Format value.
+func ParseFormat(str string) (Format, error) {
+	switch f := Format(strings.ToLower(str)); f {
+	case FormatMarkdown, FormatJSON:
+		return f, nil
+	default:
+		return "", fmt.Errorf("%w %q: valid values are %s, %s", ErrInvalidFormat, str, FormatMarkdown, FormatJSON)
+	}
+}
+
+// String returns the string representation of a Format.
+func (f Format) String() string {
+	return string(f)
+}
+
 // ErrInvalidEngine is returned when a string is not a valid build engine.
 var ErrInvalidEngine = errors.New("invalid engine")
 
@@ -85,11 +113,16 @@ type Options struct {
 	Sections []Section
 	// Mode selects how the output file is written; the zero value behaves as ModeAuto.
 	Mode Mode
+	// Format selects the format of the output; the zero value behaves as FormatMarkdown.
+	Format Format
 	// Engine selects how Bicep files are compiled; the zero value behaves as EngineAuto.
 	Engine EngineKind
 	// TitleBase is the directory the file path used as the title (when the template has no name) is relative to.
 	// It is the directory of the config file when one is used; empty means the path is used as given.
 	TitleBase string
+	// Template is the path of a custom Go text/template that renders the Markdown instead of the built-in layout;
+	// empty means the built-in layout. It is not valid together with FormatJSON.
+	Template string
 	// Pattern is the basename glob selecting Bicep files in directory mode; empty means "main.bicep".
 	// It is only used for directory input.
 	Pattern string

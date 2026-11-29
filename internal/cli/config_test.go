@@ -39,8 +39,8 @@ func formatConfig(c *fileConfig) string {
 		}
 		return strconv.FormatBool(*b)
 	}
-	return fmt.Sprintf("{Input:%s Output:%s Mode:%s Pattern:%s Engine:%s IncludeSections:%q ExcludeSections:%q ShowAllDecorators:%s NoTitle:%s Verbose:%s}",
-		derefStr(c.Input), derefStr(c.Output), derefStr(c.Mode), derefStr(c.Pattern), derefStr(c.Engine), c.IncludeSections, c.ExcludeSections,
+	return fmt.Sprintf("{Input:%s Output:%s Mode:%s Format:%s Template:%s Pattern:%s Engine:%s IncludeSections:%q ExcludeSections:%q ShowAllDecorators:%s NoTitle:%s Verbose:%s}",
+		derefStr(c.Input), derefStr(c.Output), derefStr(c.Mode), derefStr(c.Format), derefStr(c.Template), derefStr(c.Pattern), derefStr(c.Engine), c.IncludeSections, c.ExcludeSections,
 		derefBool(c.ShowAllDecorators), derefBool(c.NoTitle), derefBool(c.Verbose))
 }
 
@@ -242,7 +242,7 @@ func Test_resolveOptions(t *testing.T) {
 	defaults := settings{
 		input:  "in",
 		output: "README.md",
-		opts:   types.Options{Sections: allSections, Mode: types.ModeAuto, Engine: types.EngineAuto, Pattern: defaultPattern},
+		opts:   types.Options{Sections: allSections, Mode: types.ModeAuto, Format: types.FormatMarkdown, Engine: types.EngineAuto, Pattern: defaultPattern},
 	}
 	with := func(f func(s *settings)) settings {
 		s := defaults

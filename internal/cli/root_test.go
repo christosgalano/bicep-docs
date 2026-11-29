@@ -19,6 +19,8 @@ func Test_rootCmd_flags(t *testing.T) {
 		{name: "output", flag: "output", shorthand: "o", defValue: "README.md"},
 		{name: "config", flag: "config", shorthand: "c", defValue: ""},
 		{name: "mode", flag: "mode", shorthand: "", defValue: string(types.ModeAuto)},
+		{name: "format", flag: "format", shorthand: "", defValue: string(types.FormatMarkdown)},
+		{name: "template", flag: "template", shorthand: "", defValue: ""},
 		{name: "pattern", flag: "pattern", shorthand: "", defValue: defaultPattern},
 		{name: "include_sections", flag: "include-sections", shorthand: "I", defValue: defaultSections},
 		{name: "exclude_sections", flag: "exclude-sections", shorthand: "E", defValue: ""},

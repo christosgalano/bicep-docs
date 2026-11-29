@@ -15,6 +15,9 @@
 - [Usage](#usage)
   - [Arguments](#arguments)
   - [Output modes](#output-modes)
+  - [Output formats](#output-formats)
+  - [Writing to stdout](#writing-to-stdout)
+  - [Custom templates](#custom-templates)
   - [Directory input and --pattern](#directory-input-and---pattern)
   - [Build engine](#build-engine)
   - [Checking documentation is up to date](#checking-documentation-is-up-to-date)
@@ -78,7 +81,7 @@ If the input is a directory, then for each `main.bicep` it will generate a `READ
 
 If the input is a Bicep file, the output must be a file; otherwise, an error will be returned.
 
-The default value for the output is `README.md`, relative to the directory where the command is executed.
+The default value for the output is `README.md`, relative to the directory where the command is executed (`<name>.docs.json` with `--format json`).
 
 **CAUTION:** By default (`--mode auto`), if the Markdown file already exists and has no [markers](#output-modes), it will be **overwritten**. To keep the rest of the file untouched, use the [inject mode](#output-modes).
 
@@ -99,6 +102,8 @@ The `--show-all-decorators` flag can be used to include additional columns in th
 The `--no-title` flag omits the top-level `# <name>` heading from the generated documentation. This is handy when the output is injected into a file that already has its own title.
 
 The `--mode` flag controls how the output file is written (see [Output modes](#output-modes)).
+
+The `--format` flag selects Markdown (default) or JSON output (see [Output formats](#output-formats)). The `--output -` value writes to stdout (see [Writing to stdout](#writing-to-stdout)). The `--template` flag renders the Markdown with your own template (see [Custom templates](#custom-templates)).
 
 The `--pattern` flag selects which files are documented when the input is a directory (see [Directory input and --pattern](#directory-input-and---pattern)).
 
@@ -149,6 +154,130 @@ Hand-written notes.
 ```bash
 bicep-docs --input main.bicep --no-title
 ```
+
+### Output formats
+
+The `--format` flag (or the `format` config key) selects the format of the documentation:
+
+| Format     | Behavior                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `markdown` | The default. The built-in Markdown layout, or the layout of a [custom template](#custom-templates).           |
+| `json`     | The documentation model as JSON, for tools that want to process the documentation (indented by two spaces).  |
+
+JSON output has no markers: the file is written as is, so `--mode inject` is an error with `--format json` (`auto` and `replace` behave the same: the file is overwritten). `--check` compares the bytes, like for Markdown, and `--no-title`, `--include-sections`, `--exclude-sections` apply: sections that are not selected are left out, and so is the `title` with `--no-title`. `--template` cannot be combined with `--format json`.
+
+Without `--output`, the file is named after the template, so a Markdown `README.md` is never overwritten:
+
+- File input: `<name>.docs.json` in the current directory (`main.bicep` gives `main.docs.json`), or next to the input file if the input comes from the config file
+- Directory input: `<name>.docs.json` next to every matched template (`main.bicep` gives `main.docs.json`, not `README`)
+
+```bash
+bicep-docs --input main.bicep --format json
+bicep-docs --input ./bicep --format json --check
+```
+
+The document looks like this (a shortened example, in the order in which the keys appear):
+
+```json
+{
+  "schemaVersion": 1,
+  "title": "Storage account",
+  "description": "Deploys a storage account.",
+  "parameters": [
+    {
+      "name": "sku",
+      "type": "string",
+      "required": false,
+      "description": "Replication of the storage account.",
+      "defaultValue": "Standard_LRS",
+      "defaultBicep": "'Standard_LRS'",
+      "allowedValues": ["Standard_LRS", "Standard_GRS"]
+    }
+  ],
+  "outputs": [{ "name": "id", "type": "string" }]
+}
+```
+
+Every field except `schemaVersion`, `required` and the names and types is omitted when empty:
+
+| Key                    | Content                                                                                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion`        | The version of the schema, currently `1`                                                                                                                                                  |
+| `title`                | The `metadata name` of the template, or its file path (see [Config file](#config-file)); omitted with `--no-title`                                                                         |
+| `description`          | The description of the template                                                                                                                                                           |
+| `usage`                | `snippet` (Bicep code of a module that uses the template, without a code fence) and `notes`                                                                                               |
+| `modules`              | `symbolicName`, `source`, `condition`, `batchSize`, `description`                                                                                                                         |
+| `resources`            | `symbolicName`, `type`, `apiVersion`, `docsUrl`, `existing`, `nullIfNotFound`, `batchSize`, `condition`, `retryOn`, `onlyIfNotExists`, `description`                                      |
+| `dependencies`         | `nodes` (`name`, `type`, `module`, `existing`, `source`; only the nodes that take part in an edge, sorted by name) and `edges` (`from`, `to`; in deployment order, sorted, without duplicates) |
+| `extensions`           | `alias`, `provider`, `version`                                                                                                                                                            |
+| `parameters`           | `name`, `type`, `required`, `nullable`, `secure`, `description`, `defaultValue`, `defaultBicep`, `allowedValues`, `minLength`, `maxLength`, `minValue`, `maxValue`                         |
+| `parameterFiles`       | `files` (paths relative to the template, sorted) and `parameters`: per parameter its `name` and `values` (`file`, `value`, `secure`, `inheritedFrom`)                                       |
+| `userDefinedTypes`     | `name`, `type`, `description`, `nullable`, `sealed`, `exportable`, `source`, `minLength`, `maxLength`, `minValue`, `maxValue` and `properties` (`name`, `type`, `description`, `nullable`, constraints) |
+| `userDefinedFunctions` | `name`, `description`, `exportable`, `source`, `parameters` (`name`, `type`), `outputType`                                                                                                |
+| `variables`            | `name`, `description`, `exportable`                                                                                                                                                       |
+| `outputs`              | `name`, `type`, `nullable`, `secure`, `description`, `minLength`, `maxLength`, `minValue`, `maxValue`                                                                                     |
+
+- A `type` is plain: a primitive type, the name of a user-defined type, or an array (`string[]`, `myType[]`). The security flag is the separate field `secure`, so `securestring` is `string` with `"secure": true`
+- Descriptions are raw text (line breaks are not replaced by `<br>` as in the Markdown tables)
+- `defaultValue` is the default of a parameter as JSON and `defaultBicep` the same in Bicep syntax. Required parameters have neither. A nullable parameter without a default has no `defaultValue` and the `defaultBicep` `null`
+- The values of secure parameters in `parameterFiles` are never included: `secure` is set instead of `value`
+- Sections that are not selected, or that are empty, are omitted. The order of the keys is fixed, and the items keep the order of the Markdown tables, so the output is deterministic
+
+**Schema compatibility:** within a `schemaVersion`, changes are additive only: new keys may appear, but existing keys are neither renamed, removed nor changed in meaning. A change that is not additive increases `schemaVersion`. Consumers should ignore keys they do not know.
+
+### Writing to stdout
+
+`--output -` (or `output: "-"` in the config file) writes the documentation of a single Bicep file to stdout instead of a file. It works for Markdown, [JSON](#output-formats) and [custom templates](#custom-templates).
+
+- The input must be a file: with a directory, an error is returned
+- It cannot be combined with `--check`, as there is no file to compare
+- The mode does not matter: there is no existing file to inject into, so `auto` and `inject` behave like `replace` (the output is exactly what would be written to a new file)
+- Nothing but the documentation is written to stdout: verbose messages and warnings go to stderr
+
+```bash
+bicep-docs --input main.bicep --output -
+bicep-docs --input main.bicep --output - --format json | jq '.parameters[].name'
+```
+
+### Custom templates
+
+`--template <file>` (or the `template` config key) renders the Markdown with a Go [text/template](https://pkg.go.dev/text/template) instead of the built-in layout. A relative `template` path in the config file is resolved against the directory of the config file, like `input` and `output`.
+
+The template is executed with the document of the [JSON output](#output-formats) as data, so the field names are the JSON keys with a capital first letter: `.Title`, `.Description`, `.Usage.Snippet`, `.Parameters`, `.Resources`, ... (`.SchemaVersion` too). Only the selected sections are filled in; the others are empty, so select the sections the template uses (`--include-sections`, `--exclude-sections`). `.Title` is empty with `--no-title`: bicep-docs prints no title itself with a template, so whether and how to print `.Title` is up to the template.
+
+```gotmpl
+# {{ .Title }}
+
+{{ .Description | default "No description." }}
+
+| Name | Type | Default |
+| --- | --- | --- |
+{{- range .Parameters }}
+| {{ code .Name }} | {{ .Type }} | {{ .DefaultBicep | code | mdEscape }} |
+{{- end }}
+```
+
+Functions, in addition to the ones of text/template:
+
+| Function       | Description                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `join`         | `join ", " .List` joins the elements of a list (strings or any other values) with a separator                                    |
+| `code`         | Inline code span that is safe for backticks; line breaks become spaces, empty text stays empty                                    |
+| `mdEscape`     | Escapes pipes and turns line breaks into `<br>`, for table cells                                                                   |
+| `default`      | `default "fallback" .Value` returns the fallback if the value is empty (`nil`, `""`, `0`, `false`, an empty list or map)          |
+| `toJSON`       | Compact JSON of a value, e.g. `{{ toJSON .DefaultValue }}`                                                                        |
+| `bicepLiteral` | A decoded JSON value (`.DefaultValue`, an element of `.AllowedValues`) in Bicep syntax                                            |
+| `lower`, `upper`, `trim` | Lower case, upper case, and trimming of white space                                                                     |
+
+Notes:
+
+- The separator and the fallback come first, so that the functions work in a pipeline: `{{ .Description | default "-" }}`
+- A reference to a key that does not exist is an error (`missingkey=error`), and so is a call that fails. The error names the template file and the line, e.g. `template: docs.tmpl:7:5: executing "docs.tmpl" at <.Nope>: can't evaluate field Nope in type *types.Document`. A template that cannot be parsed is reported the same way, before any file is documented
+- The result is treated like generated Markdown: the [modes](#output-modes) (`auto`, `replace`, `inject` with markers) apply, `--check` compares the output, CRLF line endings of an existing file are kept, and trailing blank lines are normalized to a single line break
+- `--template` cannot be combined with `--format json`. With a directory input the template is applied to every matched file
+- To switch from a template in the config file to the built-in layout for one run, pass an empty template: `--template ''`
+
+A complete example, with its config file, can be found in [examples/template](examples/template).
 
 ### Directory input and --pattern
 
@@ -201,8 +330,10 @@ Settings can be provided in a YAML file. bicep-docs reads `.bicep-docs.yaml` (or
 ```yaml
 # .bicep-docs.yaml
 input: ./bicep
-output: docs/README.md        # ignored if input is a directory
+output: docs/README.md        # ignored if input is a directory; "-" writes to stdout
 mode: auto                    # auto | replace | inject
+format: markdown              # markdown | json
+template: docs.tmpl           # custom template (relative to this file); not with format: json
 pattern: "*.bicep"            # directory input only
 engine: auto                  # auto | jsonrpc | build
 include-sections:             # or exclude-sections, not both
@@ -214,13 +345,13 @@ no-title: false
 verbose: false
 ```
 
-All keys are optional: `input`, `output`, `mode`, `pattern`, `engine`, `include-sections`, `exclude-sections`, `show-all-decorators`, `no-title` and `verbose`. Unknown keys and values of the wrong type are rejected. An annotated example can be found in [examples/config](examples/config/.bicep-docs.yaml).
+All keys are optional: `input`, `output`, `mode`, `format`, `template`, `pattern`, `engine`, `include-sections`, `exclude-sections`, `show-all-decorators`, `no-title` and `verbose`. Unknown keys and values of the wrong type are rejected. An annotated example can be found in [examples/config](examples/config/.bicep-docs.yaml).
 
 - Precedence: flags on the command line > config file > defaults
 - Setting `--include-sections` or `--exclude-sections` on the command line replaces **both** section keys of the config file
-- Relative `input` and `output` paths are resolved against the directory of the config file, not the working directory
+- Relative `input`, `output` and `template` paths are resolved against the directory of the config file, not the working directory
 - `--input` may be omitted when the config file provides `input`
-- When `input` comes from the config file and no output is set (flag or config), the default output is `README.md` next to the input file; without a config file, it is `README.md` relative to the directory where the command is executed
+- When `input` comes from the config file and no output is set (flag or config), the default output is `README.md` (`<name>.docs.json` with `format: json`) next to the input file; without a config file, it is `README.md` relative to the directory where the command is executed
 - When a config file is used, the title of a template without a `metadata name` is derived from a path relative to the config file's directory
 
 ### Example usage
@@ -271,6 +402,19 @@ Document every `*.bicep` file in a directory:
 
 ```bash
 bicep-docs --input ./bicep --pattern '*.bicep'
+```
+
+Write the documentation as JSON (to `main.docs.json`), or print it to stdout:
+
+```bash
+bicep-docs --input main.bicep --format json
+bicep-docs --input main.bicep --output -
+```
+
+Render the documentation with a custom template:
+
+```bash
+bicep-docs --input main.bicep --template docs.tmpl
 ```
 
 Fail if any documentation is out of date:

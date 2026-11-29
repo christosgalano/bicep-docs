@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/pflag"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/christosgalano/bicep-docs/internal/markdown"
 	"github.com/christosgalano/bicep-docs/internal/types"
 )
 
@@ -42,6 +43,8 @@ type fileConfig struct {
 	Input             *string  `yaml:"input"`
 	Output            *string  `yaml:"output"`
 	Mode              *string  `yaml:"mode"`
+	Format            *string  `yaml:"format"`
+	Template          *string  `yaml:"template"`
 	Pattern           *string  `yaml:"pattern"`
 	Engine            *string  `yaml:"engine"`
 	IncludeSections   []string `yaml:"include-sections"`
@@ -98,15 +101,19 @@ func parseConfig(data []byte) (*fileConfig, error) {
 	return &cfg, nil
 }
 
-// resolvePaths makes relative input and output paths relative to dir (the config file's directory).
+// resolvePaths makes relative input, output and template paths relative to dir (the config file's directory).
 // An empty path means "not set", not the directory of the config file: an empty input stays empty
-// (and is reported as missing) and an empty output is dropped, so that the default output applies.
+// (and is reported as missing) and an empty output or template is dropped, so that the default applies.
+// The output "-" (stdout) is not a path and stays as it is.
 func (c *fileConfig) resolvePaths(dir string) {
 	if c.Output != nil && *c.Output == "" {
 		c.Output = nil
 	}
-	for _, p := range []*string{c.Input, c.Output} {
-		if p != nil && *p != "" && !filepath.IsAbs(*p) {
+	if c.Template != nil && *c.Template == "" {
+		c.Template = nil
+	}
+	for _, p := range []*string{c.Input, c.Output, c.Template} {
+		if p != nil && *p != "" && *p != stdoutOutput && !filepath.IsAbs(*p) {
 			*p = filepath.Join(dir, *p)
 		}
 	}
@@ -204,6 +211,7 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 			Verbose:           pick(r.changed("verbose"), r.boolean("verbose"), cfg.Verbose),
 			ShowAllDecorators: pick(r.changed("show-all-decorators"), r.boolean("show-all-decorators"), cfg.ShowAllDecorators),
 			NoTitle:           pick(r.changed("no-title"), r.boolean("no-title"), cfg.NoTitle),
+			Template:          pick(r.changed("template"), r.str("template"), cfg.Template),
 			Check:             r.boolean("check"),
 			Pattern:           pick(r.changed("pattern"), r.str("pattern"), cfg.Pattern),
 			PatternExplicit:   r.changed("pattern"),
@@ -211,6 +219,7 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 	}
 
 	mode := pick(r.changed("mode"), r.str("mode"), cfg.Mode)
+	format := pick(r.changed("format"), r.str("format"), cfg.Format)
 	engine := pick(r.changed("engine"), r.str("engine"), cfg.Engine)
 	if r.err != nil {
 		return settings{}, r.err
@@ -220,11 +229,14 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 		return settings{}, ErrMissingInput
 	}
 
-	if cfg.Input != nil && !r.changed("input") && cfg.Output == nil && !r.changed("output") {
-		s.output = defaultOutputFor(s.input)
+	var err error
+	if s.opts.Format, err = types.ParseFormat(format); err != nil {
+		return settings{}, err
+	}
+	if cfg.Output == nil && !r.changed("output") {
+		s.output = defaultOutputFor(s.input, s.opts.Format, cfg.Input != nil && !r.changed("input"))
 	}
 
-	var err error
 	if s.opts.Sections, err = resolveSections(r, cfg); err != nil {
 		return settings{}, err
 	}
@@ -234,17 +246,29 @@ func resolveOptions(flags *pflag.FlagSet, cfg *fileConfig) (settings, error) {
 	if s.opts.Engine, err = types.ParseEngine(engine); err != nil {
 		return settings{}, err
 	}
+	if err := markdown.ValidateOptions(&s.opts); err != nil {
+		return settings{}, err
+	}
 	return s, nil
 }
 
-// defaultOutputFor returns the default output file for an input that comes from the config file:
-// README.md in the directory of the input file, so that it cannot overwrite a README.md elsewhere
-// (such as the one in the repository root). A directory input ignores the output, so it keeps the plain default.
-func defaultOutputFor(input string) string {
+// defaultOutputFor returns the default output file of a run whose output is not set (flag or config):
+// README.md, or <name>.docs.json for the JSON format (<name> is the file name of the input without ".bicep"),
+// in the current directory. If the input comes from the config file (fromConfig), it is in the directory of the
+// input file instead, so that a default output cannot overwrite a file elsewhere (such as the README.md in the
+// repository root). A directory input ignores the output, so it keeps the plain default.
+func defaultOutputFor(input string, format types.Format, fromConfig bool) string {
+	name := defaultOutput
+	if format == types.FormatJSON {
+		name = strings.TrimSuffix(filepath.Base(input), bicepExtension) + jsonExtension
+	}
 	if info, err := os.Stat(input); err == nil && info.IsDir() {
 		return defaultOutput
 	}
-	return filepath.Join(filepath.Dir(input), defaultOutput)
+	if !fromConfig {
+		return name
+	}
+	return filepath.Join(filepath.Dir(input), name)
 }
 
 // resolveSections determines the final list of sections to include in the output.
