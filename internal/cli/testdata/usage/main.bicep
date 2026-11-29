@@ -128,3 +128,6 @@ param pItems array = items(pSrcObj)
 param pFromEnd string = pSrcArr[^1]
 
 output out string = '${rName}${rCount}'
+
+@description('Default only valid in a parameter default; commented out in Usage.')
+param pStamp string = utcNow('u')

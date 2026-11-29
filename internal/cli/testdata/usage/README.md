@@ -67,6 +67,7 @@
 | pSpreadObject | Optional | object |  | "[shallowMerge(createArray(parameters('pSrcObj'), createObject('a', 1)))]" |
 | pSrcArr | Optional | array |  | [] |
 | pSrcObj | Optional | object |  | {} |
+| pStamp | Optional | string | Default only valid in a parameter default; commented out in Usage. | "[utcNow('u')]" |
 | pString | Optional | string |  | "[string(parameters('pNum'))]" |
 | pSubSub | Optional | int |  | "[sub(parameters('pNum'), sub(parameters('pNum'), 1))]" |
 | pSubstring | Optional | string |  | "[substring(parameters('pQuote'), 0, sub(parameters('pNum'), 1))]" |

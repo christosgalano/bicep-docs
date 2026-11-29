@@ -18,6 +18,9 @@ const (
 )
 
 var (
+	// Matches a call to a function that Bicep only allows in parameter default values.
+	defaultOnlyFunctionRegex = regexp.MustCompile(`\b(?:utcNow|newGuid)\(`)
+
 	// Matches object keys that can be written without quotes in Bicep.
 	identifierRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -110,18 +113,29 @@ func isBicepConvertible(s string) bool {
 // hasUnconvertibleExpression reports whether rendering v with toBicepLiteral leaves an ARM expression
 // as a quoted string, because it cannot be converted to Bicep.
 func hasUnconvertibleExpression(v any) bool {
+	return anyString(v, func(s string) bool { return !isBicepConvertible(s) })
+}
+
+// usesDefaultOnlyFunction reports whether v contains an ARM expression that calls a function Bicep only
+// allows in parameter default values (utcNow, newGuid), so the value cannot be passed to the module as is.
+func usesDefaultOnlyFunction(v any) bool {
+	return anyString(v, func(s string) bool { return isARMExpression(s) && defaultOnlyFunctionRegex.MatchString(s) })
+}
+
+// anyString reports whether match is true for any string in v, searching arrays and objects recursively.
+func anyString(v any, match func(string) bool) bool {
 	switch val := v.(type) {
 	case string:
-		return !isBicepConvertible(val)
+		return match(val)
 	case []any:
 		for _, item := range val {
-			if hasUnconvertibleExpression(item) {
+			if anyString(item, match) {
 				return true
 			}
 		}
 	case map[string]any:
 		for _, item := range val {
-			if hasUnconvertibleExpression(item) {
+			if anyString(item, match) {
 				return true
 			}
 		}

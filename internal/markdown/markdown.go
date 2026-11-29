@@ -33,10 +33,15 @@ const (
 	graphBetaVersion = "beta"            // Beta API version of Microsoft Graph, which is also the name of its reference view.
 	graphV1Version   = "v1.0"            // Stable API version of Microsoft Graph.
 
-	usageParamsIndent = 2 // Nesting level of the parameters inside the module block of the usage example.
+	usageParamsIndent = 2      // Nesting level of the parameters inside the module block of the usage example.
+	usageBlockIndent  = "    " // Indentation of the parameters inside the module block of the usage example.
 
 	// Note appended to the usage example when a default value is shown as a quoted ARM expression.
 	usageFallbackNote = "> Note: Default values shown as '[...]' are ARM template expressions that could not be converted to Bicep syntax."
+
+	// Note appended to the usage example when parameters are commented out because their default uses utcNow() or newGuid().
+	usageDefaultOnlyNote = "> Note: Commented-out parameters have defaults that use utcNow() or newGuid(), " +
+		"which Bicep only allows in parameter default values; omit them to use the default."
 )
 
 // graphViews maps a Microsoft Graph API version to the view of the Microsoft Graph Bicep reference.
@@ -802,13 +807,20 @@ func generateUsageSection(template *types.Template) (string, error) {
 
 	// Optional parameters (with a default value).
 	builder.WriteString("\n    // Optional parameters\n")
-	hasFallback := false
+	hasFallback, hasDefaultOnly := false, false
 	for _, parameter := range template.Parameters {
 		if parameter.IsRequired() {
 			continue
 		}
 		hasFallback = hasFallback || hasUnconvertibleExpression(parameter.DefaultValue)
-		builder.WriteString(fmt.Sprintf("    %s: %s\n", parameter.Name, toBicepLiteral(parameter.DefaultValue, usageParamsIndent)))
+		line := fmt.Sprintf("%s: %s", parameter.Name, toBicepLiteral(parameter.DefaultValue, usageParamsIndent))
+		if usesDefaultOnlyFunction(parameter.DefaultValue) {
+			// Passing the value would not compile (BCP065), so show it as a comment.
+			hasDefaultOnly = true
+			// Nested lines already carry the block indentation, which moves after the comment marker.
+			line = "// " + strings.ReplaceAll(line, "\n"+usageBlockIndent, "\n"+usageBlockIndent+"// ")
+		}
+		builder.WriteString(usageBlockIndent + line + "\n")
 	}
 	builder.WriteString("  }\n")
 	builder.WriteString("}\n")
@@ -816,6 +828,9 @@ func generateUsageSection(template *types.Template) (string, error) {
 
 	if hasFallback {
 		builder.WriteString("\n" + usageFallbackNote + "\n")
+	}
+	if hasDefaultOnly {
+		builder.WriteString("\n" + usageDefaultOnlyNote + "\n")
 	}
 
 	return builder.String(), nil

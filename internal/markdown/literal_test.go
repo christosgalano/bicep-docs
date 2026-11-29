@@ -158,6 +158,25 @@ func Test_generateUsageSection(t *testing.T) {
 			wantAbsent:   []string{usageFallbackNote},
 		},
 		{
+			name:         "default_only_function_is_commented_out",
+			parameters:   []types.Parameter{{Name: "stamp", Type: "string", DefaultValue: "[utcNow('u')]"}},
+			wantContains: []string{"    // stamp: utcNow('u')\n", usageDefaultOnlyNote},
+			wantAbsent:   []string{usageFallbackNote},
+		},
+		{
+			name: "default_only_function_nested_comments_every_line",
+			parameters: []types.Parameter{
+				{Name: "o", Type: "object", DefaultValue: map[string]any{"id": "[newGuid()]"}},
+			},
+			wantContains: []string{"    // o: {\n    //   id: newGuid()\n    // }\n", usageDefaultOnlyNote},
+		},
+		{
+			name:         "default_only_function_name_inside_plain_string_is_kept",
+			parameters:   []types.Parameter{{Name: "s", Type: "string", DefaultValue: "utcNow() is a function"}},
+			wantContains: []string{"    s: 'utcNow() is a function'\n"},
+			wantAbsent:   []string{usageDefaultOnlyNote},
+		},
+		{
 			name:         "fallback_expression_is_quoted_and_noted",
 			parameters:   []types.Parameter{{Name: "a", Type: "int", DefaultValue: "[float('1.5')]"}},
 			wantContains: []string{"    a: '[float(\\'1.5\\')]'\n", usageFallbackNote},
