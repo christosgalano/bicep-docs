@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -14,6 +15,11 @@ import (
 
 // ErrParamFileCycle is returned when .bicepparam files extend each other in a cycle.
 var ErrParamFileCycle = errors.New("cyclic extends in parameter files")
+
+// ErrParamFileSyntax is returned for a .bicepparam file whose structure is broken (an unclosed or unbalanced bracket,
+// an unterminated string, comment or interpolation). The statements of such a file cannot be told apart reliably:
+// a statement would swallow the following ones, and a value could end up in the row of another parameter.
+var ErrParamFileSyntax = errors.New("malformed parameter file")
 
 const (
 	paramFileExt = ".bicepparam"
@@ -56,7 +62,7 @@ func resolveValues(path string, src *paramSource, chain []string) (map[string]ty
 		}
 		baseSrc, err := readParamSource(base)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read base of %q: %w", path, err)
+			return nil, fmt.Errorf("failed to read base %q of %q: %w", base, path, err)
 		}
 		baseValues, err := resolveValues(base, baseSrc, append(slices.Clone(chain), key))
 		if err != nil {
@@ -82,15 +88,20 @@ func readParamSource(path string) (*paramSource, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read parameter file: %w", err)
 	}
-	return parseParamSource(string(data)), nil
+	return parseParamSource(string(data))
 }
 
 // parseParamSource extracts the using target, the extends target and the param assignments from Bicep parameters source.
-func parseParamSource(src string) *paramSource {
+// It fails with ErrParamFileSyntax if the structure of the source is broken (see scanStatements).
+func parseParamSource(src string) (*paramSource, error) {
+	stmts, err := scanStatements(src)
+	if err != nil {
+		return nil, err
+	}
 	ps := &paramSource{params: make(map[string]string)}
 	seenUsing, seenExtends := false, false
 
-	for _, stmt := range scanStatements(src) {
+	for _, stmt := range stmts {
 		switch {
 		case !seenUsing && usingRegex.MatchString(stmt):
 			seenUsing = true
@@ -104,7 +115,7 @@ func parseParamSource(src string) *paramSource {
 			}
 		}
 	}
-	return ps
+	return ps, nil
 }
 
 // localTarget returns the local file referenced by the operand of a using statement,
@@ -156,15 +167,19 @@ func resolveRelative(from, ref string) string {
 	return filepath.Join(filepath.Dir(from), ref)
 }
 
-// pathKey returns the cleaned absolute form of path used to compare paths.
-// It is lower-cased on every operating system, so that which files are found does not depend on whether the
-// file system is case-insensitive (Windows, macOS) or not (Linux): the documentation must be the same everywhere.
+// pathKey returns the cleaned absolute form of path used to compare paths. It is lower-cased on Windows only, whose
+// file system is case-insensitive: on any other system two paths that differ in case are different files (templates
+// "main.bicep" and "Main.bicep" can exist side by side), and treating them as one would attach the parameter files
+// of one template to the other and mask the values with the wrong template's secure parameters.
 func pathKey(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve path %q: %w", path, err)
 	}
-	return strings.ToLower(abs), nil
+	if runtime.GOOS == goosWindows {
+		return strings.ToLower(abs), nil
+	}
+	return abs, nil
 }
 
 // paramScanner splits Bicep parameters source into top-level statements.
@@ -172,13 +187,17 @@ func pathKey(path string) (string, error) {
 // Each statement is returned normalized: comments are removed and whitespace outside string literals is
 // collapsed to single spaces. String literals are copied verbatim. A statement ends at a newline that is
 // outside strings, comments and brackets, unless the next token is the "?" or ":" of a multi-line ternary.
+//
+// The scan fails if the structure is broken: a closing bracket that has no opening one or does not match it,
+// a bracket that is never closed, or a string, comment or interpolation that is never terminated.
 type paramScanner struct {
 	src       string
 	pos       int
-	depth     int  // nesting depth of (), [] and {}
-	needSpace bool // whitespace was seen since the last emitted text
+	open      []int // positions of the brackets (), [] and {} that are open
+	needSpace bool  // whitespace was seen since the last emitted text
 	cur       strings.Builder
 	stmts     []string
+	err       error // the first structural error
 }
 
 // lineBreakNormalizer converts CRLF and lone CR line breaks to LF, so that the statements (and their multi-line
@@ -186,13 +205,28 @@ type paramScanner struct {
 var lineBreakNormalizer = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 // scanStatements returns the normalized top-level statements of src. Line breaks are LF in the result.
-func scanStatements(src string) []string {
+// It returns ErrParamFileSyntax (wrapped with what is wrong and where) if the structure of src is broken.
+func scanStatements(src string) ([]string, error) {
 	s := &paramScanner{src: lineBreakNormalizer.Replace(strings.TrimPrefix(src, utf8BOM))}
-	for s.pos < len(s.src) {
+	for s.pos < len(s.src) && s.err == nil {
 		s.step()
 	}
+	if s.err == nil && len(s.open) > 0 {
+		s.failf(s.open[len(s.open)-1], "%q is never closed", s.src[s.open[len(s.open)-1]])
+	}
+	if s.err != nil {
+		return nil, s.err
+	}
 	s.flush()
-	return s.stmts
+	return s.stmts, nil
+}
+
+// failf records the first structural error, found at pos.
+func (s *paramScanner) failf(pos int, format string, args ...any) {
+	if s.err == nil {
+		line := 1 + strings.Count(s.src[:pos], "\n")
+		s.err = fmt.Errorf("%w: line %d: %s", ErrParamFileSyntax, line, fmt.Sprintf(format, args...))
+	}
 }
 
 // step consumes the next token.
@@ -201,18 +235,25 @@ func (s *paramScanner) step() {
 	rest := s.src[s.pos:]
 	switch {
 	case c == '\'':
-		end := skipString(s.src, s.pos)
+		end, ok := skipString(s.src, s.pos)
+		if !ok {
+			s.failf(s.pos, "unterminated string")
+		}
 		s.emit(s.src[s.pos:end])
 		s.pos = end
 	case c == '#' || strings.HasPrefix(rest, "//"):
 		s.pos = skipLineComment(s.src, s.pos)
 		s.needSpace = true
 	case strings.HasPrefix(rest, "/*"):
-		s.pos = skipBlockComment(s.src, s.pos)
+		end, ok := skipBlockComment(s.src, s.pos)
+		if !ok {
+			s.failf(s.pos, "unterminated comment")
+		}
+		s.pos = end
 		s.needSpace = true
 	case c == '\n':
 		s.pos++
-		if s.depth == 0 && !continuesTernary(s.src, s.pos) {
+		if len(s.open) == 0 && !continuesTernary(s.src, s.pos) {
 			s.flush()
 		}
 		s.needSpace = true
@@ -220,20 +261,31 @@ func (s *paramScanner) step() {
 		s.pos++
 		s.needSpace = true
 	default:
-		s.trackDepth(c)
+		s.trackBrackets(c)
 		s.emit(rest[:1])
 		s.pos++
 	}
 }
 
-func (s *paramScanner) trackDepth(c byte) {
+// closers maps each opening bracket to its closing one.
+var closers = map[byte]byte{'(': ')', '[': ']', '{': '}'}
+
+// trackBrackets keeps the stack of open brackets, given the character c at the current position.
+func (s *paramScanner) trackBrackets(c byte) {
 	switch c {
 	case '(', '[', '{':
-		s.depth++
+		s.open = append(s.open, s.pos)
 	case ')', ']', '}':
-		if s.depth > 0 {
-			s.depth--
+		if len(s.open) == 0 {
+			s.failf(s.pos, "unexpected %q", c)
+			return
 		}
+		opener := s.open[len(s.open)-1]
+		if closers[s.src[opener]] != c {
+			s.failf(s.pos, "%q does not match the %q at line %d", c, s.src[opener], 1+strings.Count(s.src[:opener], "\n"))
+			return
+		}
+		s.open = s.open[:len(s.open)-1]
 	}
 }
 
@@ -263,7 +315,7 @@ func continuesTernary(src string, pos int) bool {
 		case strings.HasPrefix(rest, "//"):
 			pos = skipLineComment(src, pos)
 		case strings.HasPrefix(rest, "/*"):
-			pos = skipBlockComment(src, pos)
+			pos, _ = skipBlockComment(src, pos) // An unterminated comment is reported when the scanner reaches it.
 		case rest[0] == '\n' || isBlank(rest[0]):
 			pos++
 		default:
@@ -281,58 +333,68 @@ func skipLineComment(src string, pos int) int {
 	return len(src)
 }
 
-// skipBlockComment returns the position after the block comment that starts at pos (or len(src) if unterminated).
-func skipBlockComment(src string, pos int) int {
+// skipBlockComment returns the position after the block comment that starts at pos (len(src) if it is unterminated,
+// in which case ok is false).
+func skipBlockComment(src string, pos int) (end int, ok bool) {
 	body := pos + len("/*")
 	if i := strings.Index(src[body:], blockEnd); i >= 0 {
-		return body + i + len(blockEnd)
+		return body + i + len(blockEnd), true
 	}
-	return len(src)
+	return len(src), false
 }
 
 // skipString returns the position after the string literal that starts at pos.
 // It handles multi-line (triple-quoted) strings, escapes and (nested) interpolation.
-// An unterminated single-line string ends at the newline.
-func skipString(src string, pos int) int {
+// An unterminated string ends at the newline (a triple-quoted one at the end of src), and ok is false.
+func skipString(src string, pos int) (end int, ok bool) {
 	if strings.HasPrefix(src[pos:], tripleQuote) {
 		body := pos + len(tripleQuote)
 		if i := strings.Index(src[body:], tripleQuote); i >= 0 {
-			return body + i + len(tripleQuote)
+			return body + i + len(tripleQuote), true
 		}
-		return len(src)
+		return len(src), false
 	}
 	for i := pos + 1; i < len(src); i++ {
 		switch {
-		case src[i] == '\\':
+		case src[i] == '\\' && i+1 < len(src) && src[i+1] != '\n':
 			i++
 		case src[i] == '\'':
-			return i + 1
-		case src[i] == '\n':
-			return i
+			return i + 1, true
+		case src[i] == '\n' || src[i] == '\\':
+			return i, false
 		case strings.HasPrefix(src[i:], interpStart):
-			i = skipInterpolation(src, i+len(interpStart)) - 1
+			after, closed := skipInterpolation(src, i+len(interpStart))
+			if !closed {
+				return len(src), false
+			}
+			i = after - 1
 		}
 	}
-	return len(src)
+	return len(src), false
 }
 
-// skipInterpolation returns the position after the "}" closing an interpolation whose body starts at pos.
-func skipInterpolation(src string, pos int) int {
+// skipInterpolation returns the position after the "}" closing an interpolation whose body starts at pos
+// (len(src) if it is never closed, in which case ok is false).
+func skipInterpolation(src string, pos int) (end int, ok bool) {
 	depth := 1
 	for i := pos; i < len(src); i++ {
 		switch src[i] {
 		case '\'':
-			i = skipString(src, i) - 1
+			after, closed := skipString(src, i)
+			if !closed {
+				return len(src), false
+			}
+			i = after - 1
 		case '{':
 			depth++
 		case '}':
 			depth--
 			if depth == 0 {
-				return i + 1
+				return i + 1, true
 			}
 		}
 	}
-	return len(src)
+	return len(src), false
 }
 
 // isBlank reports whether c is whitespace other than a newline.

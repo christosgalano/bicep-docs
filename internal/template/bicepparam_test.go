@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/christosgalano/bicep-docs/internal/types"
@@ -29,7 +31,6 @@ func TestScanStatements(t *testing.T) {
 		{name: "line_comment_whole_line", input: "// c\nparam x = 1\n  // d\n", expected: []string{"param x = 1"}},
 		{name: "block_comment_inline", input: "param x = /* c */ 1", expected: []string{"param x = 1"}},
 		{name: "block_comment_multiline", input: "param x = 1 /* a\nb\nc */\nparam y = 2", expected: []string{"param x = 1", "param y = 2"}},
-		{name: "block_comment_unterminated", input: "param x = 1 /* a\nb", expected: []string{"param x = 1"}},
 		{name: "comment_marker_in_string_url", input: "param x = 'http://x/y' // c", expected: []string{"param x = 'http://x/y'"}},
 		{name: "block_marker_in_string", input: "param x = '/* not a comment */' /* c */", expected: []string{"param x = '/* not a comment */'"}},
 		{name: "equals_in_string", input: "param x = 'a=b==c'", expected: []string{"param x = 'a=b==c'"}},
@@ -59,7 +60,6 @@ func TestScanStatements(t *testing.T) {
 			expected: []string{"param x = '''\nline1 // not a comment\n  line2 'quoted' ${y}\n'''", "param y = 1"},
 		},
 		{name: "multiline_string_with_param_text", input: "var v = '''\nparam fake = 1\n'''\nparam y = 1", expected: []string{"var v = '''\nparam fake = 1\n'''", "param y = 1"}},
-		{name: "unterminated_string_ends_at_newline", input: "param x = 'abc\nparam y = 1", expected: []string{"param x = 'abc", "param y = 1"}},
 		{
 			name:     "multiline_object",
 			input:    "param x = {\n  a: 1\n  b: 'x'\n  c: {\n    d: [\n      1\n      2\n    ]\n  }\n}\nparam y = 2",
@@ -68,7 +68,6 @@ func TestScanStatements(t *testing.T) {
 		{name: "multiline_array", input: "param x = [\n  'a' // first\n  'b'\n]", expected: []string{"param x = [ 'a' 'b' ]"}},
 		{name: "multiline_function_call", input: "param x = readEnvironmentVariable('X',\n  'd')", expected: []string{"param x = readEnvironmentVariable('X', 'd')"}},
 		{name: "brackets_in_strings_ignored", input: "param x = '{[(' \nparam y = 1", expected: []string{"param x = '{[('", "param y = 1"}},
-		{name: "unbalanced_closer", input: "param x = 1)\nparam y = 2", expected: []string{"param x = 1)", "param y = 2"}},
 		{name: "pragma_line", input: "#disable-next-line no-hardcoded-env-urls\nparam x = 'a'", expected: []string{"param x = 'a'"}},
 		{name: "pragma_inside_object", input: "param x = {\n  #disable-next-line no-hardcoded-env-urls\n  a: 'x'\n}", expected: []string{"param x = { a: 'x' }"}},
 		{
@@ -84,9 +83,85 @@ func TestScanStatements(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := scanStatements(tt.input)
+			got, err := scanStatements(tt.input)
+			if err != nil {
+				t.Fatalf("scanStatements() error = %v", err)
+			}
 			if !reflect.DeepEqual(got, tt.expected) {
 				t.Errorf("statements:\n got %q\nwant %q", got, tt.expected)
+			}
+		})
+	}
+}
+
+// malformedParamSources are .bicepparam sources whose structure is broken, so that their statements cannot be told apart.
+var malformedParamSources = []struct {
+	name  string
+	input string
+}{
+	{name: "unclosed_brace_swallows_following_params", input: "using 'main.bicep'\nparam plain = {\nparam token = 'secret'\nparam pw2 = 'secret2'\n"},
+	{name: "unclosed_brace_at_end", input: "param x = {\n  a: 1\n"},
+	{name: "unclosed_bracket", input: "param x = [\n  1\nparam y = 'secret'\n"},
+	{name: "unclosed_parenthesis", input: "param x = concat('a',\nparam y = 'secret'\n"},
+	{name: "unterminated_string_at_newline", input: "param x = 'abc\nparam y = 'secret'\n"},
+	{name: "unterminated_string_at_end", input: "param x = 'abc"},
+	{name: "unterminated_string_after_backslash", input: `param x = 'abc\`},
+	{name: "backslash_before_newline_in_string", input: "param x = 'abc\\\nparam y = 'secret'\n"},
+	{name: "unterminated_multiline_string", input: "param x = '''abc\nparam y = 'secret'\n"},
+	{name: "unterminated_block_comment", input: "param x = 1 /* a\nparam y = 'secret'\n"},
+	{name: "unterminated_interpolation", input: "param x = 'a-${b'\nparam y = 'secret'\n"},
+	{name: "unterminated_interpolation_at_end", input: "param x = 'a-${b"},
+	{name: "unterminated_string_in_interpolation", input: "param x = 'a-${'b}'\nparam y = 'secret'\n"},
+	{name: "stray_closing_brace", input: "param x = 1}\nparam y = 'secret'\n"},
+	{name: "stray_closing_parenthesis", input: "param x = 1)\nparam y = 2"},
+	{name: "stray_closing_bracket", input: "param x = ]\n"},
+	{name: "mismatched_closer", input: "param x = [1)\nparam y = 'secret'\n"},
+	{name: "mismatched_closer_nested", input: "param x = { a: [1 }\nparam y = 'secret'\n"},
+}
+
+func TestScanStatements_malformedSource(t *testing.T) {
+	for _, tt := range malformedParamSources {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := scanStatements(tt.input)
+			if !errors.Is(err, ErrParamFileSyntax) {
+				t.Errorf("error = %v, want ErrParamFileSyntax", err)
+			}
+			if got != nil {
+				t.Errorf("statements = %q, want none", got)
+			}
+		})
+	}
+}
+
+func TestScanStatements_errorLine(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "unclosed_brace", input: "using 'a'\nparam x = {\nparam y = 1\n", want: "line 2: "},
+		{name: "stray_closer", input: "using 'a'\n\nparam x = 1}\n", want: "line 3: "},
+		{name: "unterminated_string", input: "using 'a'\nparam x = 'abc\n", want: "line 2: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := scanStatements(tt.input)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseParamSource_malformedSource(t *testing.T) {
+	for _, tt := range malformedParamSources {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseParamSource(tt.input)
+			if !errors.Is(err, ErrParamFileSyntax) {
+				t.Errorf("error = %v, want ErrParamFileSyntax", err)
+			}
+			if got != nil {
+				t.Errorf("source = %#v, want none", got)
 			}
 		})
 	}
@@ -168,7 +243,10 @@ func TestParseParamSource(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseParamSource(tt.input)
+			got, err := parseParamSource(tt.input)
+			if err != nil {
+				t.Fatalf("parseParamSource() error = %v", err)
+			}
 			if !reflect.DeepEqual(*got, tt.expected) {
 				t.Errorf("source:\n got %#v\nwant %#v", *got, tt.expected)
 			}
@@ -482,18 +560,19 @@ func TestFindParamFiles_Discovery(t *testing.T) {
 	}
 }
 
-func TestFindParamFiles_CaseInsensitive(t *testing.T) {
+func TestFindParamFiles_PathCase(t *testing.T) {
 	tests := []struct {
 		name          string
 		template      string
 		targetInParam string
-		want          int
+		want          int // Where paths are compared case-sensitively (every system but Windows).
+		wantWindows   int // Where they are compared case-insensitively.
 	}{
-		{name: "different_case_target", template: "main.bicep", targetInParam: "./MAIN.BICEP", want: 1},
-		{name: "different_case_template_path", template: "MAIN.bicep", targetInParam: "./main.bicep", want: 1},
-		{name: "same_case_target", template: "main.bicep", targetInParam: "./main.bicep", want: 1},
-		{name: "different_directory_case", template: "Sub/main.bicep", targetInParam: "./sub/MAIN.bicep", want: 1},
-		{name: "different_file", template: "main.bicep", targetInParam: "./mains.bicep", want: 0},
+		{name: "different_case_target", template: "main.bicep", targetInParam: "./MAIN.BICEP", want: 0, wantWindows: 1},
+		{name: "different_case_template_path", template: "MAIN.bicep", targetInParam: "./main.bicep", want: 0, wantWindows: 1},
+		{name: "same_case_target", template: "main.bicep", targetInParam: "./main.bicep", want: 1, wantWindows: 1},
+		{name: "different_directory_case", template: "Sub/main.bicep", targetInParam: "./sub/MAIN.bicep", want: 0, wantWindows: 1},
+		{name: "different_file", template: "main.bicep", targetInParam: "./mains.bicep", want: 0, wantWindows: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -504,13 +583,71 @@ func TestFindParamFiles_CaseInsensitive(t *testing.T) {
 			})
 			writeFiles(t, dir, map[string]string{"x.bicepparam": "using '" + tt.targetInParam + "'"})
 
-			// The result must not depend on the operating system: the keys are compared in lower case everywhere.
+			want := tt.want
+			if runtime.GOOS == "windows" {
+				want = tt.wantWindows
+			}
 			got, err := findParamFiles(filepath.Join(dir, filepath.FromSlash(tt.template)), dir)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if len(got) != tt.want {
-				t.Errorf("matches: got %d, want %d", len(got), tt.want)
+			if len(got) != want {
+				t.Errorf("matches: got %d, want %d", len(got), want)
+			}
+		})
+	}
+}
+
+func TestPathKey(t *testing.T) {
+	lower, err := pathKey(filepath.Join(t.TempDir(), "main.bicep"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	upper, err := pathKey(filepath.Join(filepath.Dir(lower), "MAIN.bicep"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only Windows compares paths without regard to case.
+	if equal := lower == upper; equal != (runtime.GOOS == "windows") {
+		t.Errorf("keys %q and %q: equal = %v on %s", lower, upper, equal, runtime.GOOS)
+	}
+}
+
+// Two templates whose names differ only in case, on a case-sensitive file system, each get only their own parameter files.
+func TestFindParamFiles_TemplatesDifferingInCase(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"main.bicep":   "param a string",
+		"a.bicepparam": "using './main.bicep'",
+		"b.bicepparam": "using './Main.bicep'",
+	})
+	if err := os.WriteFile(filepath.Join(dir, "Main.bicep"), []byte("@secure()\nparam a string"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	templates, err := filepath.Glob(filepath.Join(dir, "*.bicep"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(templates) < 2 {
+		t.Skip("the file system is case-insensitive")
+	}
+
+	tests := []struct {
+		name     string
+		template string
+		want     string
+	}{
+		{name: "lower_case_template", template: "main.bicep", want: "a.bicepparam"},
+		{name: "mixed_case_template", template: "Main.bicep", want: "b.bicepparam"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := findParamFiles(filepath.Join(dir, tt.template), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || filepath.Base(got[0].Path) != tt.want {
+				t.Errorf("param files = %+v, want only %s", got, tt.want)
 			}
 		})
 	}

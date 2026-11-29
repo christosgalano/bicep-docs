@@ -197,6 +197,21 @@ func TestParamIndex_unusableFilesAreSkippedWithAWarning(t *testing.T) {
 			problemFile: "bad.bicepparam",
 		},
 		{name: "broken_symlink", symlink: true, problemFile: "broken.bicepparam"},
+		{
+			name:        "unclosed_brace_swallows_following_params",
+			files:       map[string]string{"bad.bicepparam": "using './main.bicep'\nparam plain = {\nparam token = 'VAL-secret'\n"},
+			problemFile: "bad.bicepparam",
+		},
+		{
+			name:        "unterminated_string",
+			files:       map[string]string{"bad.bicepparam": "using './main.bicep'\nparam a = 'abc\nparam token = 'VAL-secret'\n"},
+			problemFile: "bad.bicepparam",
+		},
+		{
+			name:        "stray_closer",
+			files:       map[string]string{"bad.bicepparam": "using './main.bicep'\nparam a = 1}\nparam token = 'VAL-secret'\n"},
+			problemFile: "bad.bicepparam",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -233,6 +248,37 @@ func TestParamIndex_unusableFilesAreSkippedWithAWarning(t *testing.T) {
 				t.Errorf("warnings = %q, want exactly one", warnings)
 			}
 		})
+	}
+}
+
+// A malformed base file makes the file that extends it unusable, and it is a malformed parameter file itself.
+func TestParamIndex_malformedBaseSkipsTheExtendingFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"main.bicep":       "param a string",
+		"ok.bicepparam":    "using './main.bicep'\nparam a = 1",
+		"child.bicepparam": "using './main.bicep'\nextends './base.bicepparam'\nparam a = 2",
+		"base.bicepparam":  "using none\nparam b = {\nparam token = 'VAL-secret'\n",
+	})
+
+	var warnings []string
+	index := NewParamIndex(func(message string) { warnings = append(warnings, message) })
+	got, err := index.FindIn(filepath.Join(dir, "main.bicep"), dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].Path != filepath.Join(dir, "ok.bicepparam") {
+		t.Errorf("unexpected result: %#v", got)
+	}
+	for _, name := range []string{"child.bicepparam", "base.bicepparam"} {
+		if named := warningsNaming(warnings, filepath.Join(dir, name)); len(named) == 0 {
+			t.Errorf("no warning names %s (all: %q)", name, warnings)
+		}
+	}
+	for _, w := range warnings {
+		if strings.Contains(w, "VAL-secret") {
+			t.Errorf("a warning contains a value: %q", w)
+		}
 	}
 }
 
@@ -301,13 +347,19 @@ func TestParseParamSource_lineBreaksAreNormalized(t *testing.T) {
 		{name: "lone_cr", source: strings.ReplaceAll(lf, "\n", "\r")},
 		{name: "crlf_with_bom", source: bom + strings.ReplaceAll(lf, "\n", "\r\n")},
 	}
-	want := parseParamSource(lf)
+	want, err := parseParamSource(lf)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want.params["a"] != "'''line1\nline2'''" {
 		t.Fatalf("unexpected LF result: %#v", want.params)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseParamSource(tt.source)
+			got, err := parseParamSource(tt.source)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("got %#v, want %#v", got, want)
 			}

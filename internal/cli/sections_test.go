@@ -362,6 +362,31 @@ func TestGenerateDocs_parameterFiles_unusableFilesWarn(t *testing.T) {
 	}
 }
 
+// A parameter file whose brackets never close would fold the statements after it into one expression: it is skipped
+// with a warning, and none of its values is shown (not even in the row of another parameter).
+func TestGenerateDocs_parameterFiles_malformedFileIsSkipped(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "main.bicep"), "param plain string = 'visible-default'\n@secure()\nparam token string\n@secure()\nparam pw2 string\n")
+	writeFixture(t, filepath.Join(root, "broken.bicepparam"), "using 'main.bicep'\nparam plain = {\nparam token = 'VAL-broken-token'\nparam pw2 = 'VAL-broken-pw2'\n")
+	writeFixture(t, filepath.Join(root, "dev.bicepparam"), "using 'main.bicep'\nparam plain = 'dev-plain'\n")
+
+	opts := types.Options{Sections: []types.Section{types.ParametersSection, types.ParameterFilesSection}, Mode: types.ModeReplace}
+	for _, format := range []types.Format{types.FormatMarkdown, types.FormatJSON} {
+		var stderr bytes.Buffer
+		opts.Format = format
+		out := filepath.Join(root, "out")
+		if err := generateDocs(filepath.Join(root, "main.bicep"), out, &opts, io.Discard, &stderr); err != nil {
+			t.Fatalf("%s: a malformed parameter file must not fail the run: %v", format, err)
+		}
+		warnings := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+		if len(warnings) != 1 || countContaining(warnings, "warning: ", "broken.bicepparam") != 1 || !strings.Contains(stderr.String(), "line 2") {
+			t.Errorf("%s: stderr = %q, want one warning naming broken.bicepparam and the line", format, stderr.String())
+		}
+		got := readFile(t, out)
+		checkContains(t, got, []string{"dev-plain"}, []string{"VAL-broken", "broken.bicepparam"})
+	}
+}
+
 func TestGenerateDocs_parameterFiles_noFilesNoSection(t *testing.T) {
 	root := t.TempDir()
 	bicep := copyMainBicep(t, root)
