@@ -138,7 +138,8 @@ func TestGenerateDocs_dependencies_jsonrpcEngineRendersTheSection(t *testing.T) 
 	if stderr.Len() != 0 {
 		t.Errorf("unexpected stderr: %q", stderr.String())
 	}
-	content := readFile(t, readme)
+	// The copied README keeps the line endings of the checkout (CRLF on Windows), and so does the output.
+	content := strings.ReplaceAll(readFile(t, readme), "\r\n", "\n")
 	for _, want := range []string{graphHeading, "```mermaid\nflowchart LR\n", "n_rg --> n_identity", "[[\"identity<br/>"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("README does not contain %q:\n%s", want, content)
