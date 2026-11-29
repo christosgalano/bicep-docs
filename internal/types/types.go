@@ -72,9 +72,9 @@ func (r *ResourceDerivedType) BicepType() string {
 			}
 			i++
 			path.WriteString("." + tokens[i])
-		case "items":
+		case itemsKeyword:
 			path.WriteString("[*]")
-		case "additionalProperties":
+		case additionalPropertiesKeyword:
 			path.WriteString(".*")
 		default:
 			return ""
@@ -184,8 +184,11 @@ func (ps ParameterStatus) String() string {
 // Parameter is a struct that contains the information about a parameter.
 // A parameter has a name, type, an optional default value, items (for array types), nullable flag,
 // optional constraints (allowed values, minLength, maxLength, minValue, maxValue),
-// a secure flag (derived from the ARM type "securestring"/"secureObject"),
-// and an optional metadata part.
+// a secure flag, and an optional metadata part.
+//
+// Secure is set if the parameter is of the ARM type "securestring"/"secureObject" or if its type contains a secure
+// value: a user-defined type (also an imported one) that is secure or has a secure property or item, an array of such
+// a type, an object with a secure property, and so on. Neither a value nor a default of such a parameter is ever shown.
 type Parameter struct {
 	Name          string    `json:"-"`
 	Type          string    `json:"-"`
@@ -369,8 +372,12 @@ const (
 	OutputsSection              Section = "outputs"
 )
 
-// propertiesKeyword is the JSON pointer token that selects a property of an object schema.
-const propertiesKeyword = "properties"
+// The JSON schema keywords that the types package looks at: object properties, array items and dictionary values.
+const (
+	propertiesKeyword           = "properties"
+	itemsKeyword                = "items"
+	additionalPropertiesKeyword = "additionalProperties"
+)
 
 // allSections lists every valid Section.
 var allSections = []Section{

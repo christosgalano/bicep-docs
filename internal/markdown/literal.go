@@ -18,9 +18,6 @@ const (
 )
 
 var (
-	// Matches a call to a function that Bicep only allows in parameter default values.
-	defaultOnlyFunctionRegex = regexp.MustCompile(`\b(?:utcNow|newGuid)\(`)
-
 	// Matches object keys that can be written without quotes in Bicep.
 	identifierRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -116,10 +113,40 @@ func hasUnconvertibleExpression(v any) bool {
 	return anyString(v, func(s string) bool { return !isBicepConvertible(s) })
 }
 
+// defaultOnlyFunctions are the (lower-cased) functions that Bicep only allows in parameter default values.
+var defaultOnlyFunctions = map[string]struct{}{"utcnow": {}, "newguid": {}}
+
 // usesDefaultOnlyFunction reports whether v contains an ARM expression that calls a function Bicep only
 // allows in parameter default values (utcNow, newGuid), so the value cannot be passed to the module as is.
+// The calls are looked up in the parsed expression: the names inside string literals and the functions of the
+// user-defined namespace (__bicep.utcNow) do not count. An expression that cannot be parsed is not rendered
+// as an expression at all (see bicepString), so it does not count either.
 func usesDefaultOnlyFunction(v any) bool {
-	return anyString(v, func(s string) bool { return isARMExpression(s) && defaultOnlyFunctionRegex.MatchString(s) })
+	return anyString(v, func(s string) bool {
+		if !isARMExpression(s) {
+			return false
+		}
+		node, err := parseARMExpression(s[1 : len(s)-1])
+		return err == nil && callsDefaultOnlyFunction(node)
+	})
+}
+
+// callsDefaultOnlyFunction reports whether the expression calls a function of defaultOnlyFunctions.
+func callsDefaultOnlyFunction(n *armNode) bool {
+	if n == nil {
+		return false
+	}
+	if n.kind == armCall {
+		if _, found := defaultOnlyFunctions[strings.ToLower(n.text)]; found {
+			return true
+		}
+	}
+	for _, arg := range n.args {
+		if callsDefaultOnlyFunction(arg) {
+			return true
+		}
+	}
+	return false
 }
 
 // anyString reports whether match is true for any string in v, searching arrays and objects recursively.

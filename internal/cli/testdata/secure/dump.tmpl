@@ -1,0 +1,6 @@
+{{ range .Parameters -}}
+{{ .Name }}|secure={{ .Secure }}|{{ .DefaultBicep }}|{{ toJSON .DefaultValue }}
+{{ end -}}
+{{ range .ParameterFiles.Parameters }}{{ .Name }}:{{ range .Values }}{{ .Value }}{{ end }}
+{{ end -}}
+{{ .Usage.Snippet }}

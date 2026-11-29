@@ -155,8 +155,11 @@ func fillParameters(doc *types.Document, t *types.Template) {
 
 // parameterDefault returns the default of a parameter as a decoded JSON value and in Bicep syntax.
 // A required parameter has none; a nullable parameter without a default value defaults to null.
+// The default of a secure parameter is never returned.
 func parameterDefault(p *types.Parameter) (value any, bicep string) {
 	switch {
+	case hidesDefault(p):
+		return nil, ""
 	case p.DefaultValue != nil:
 		return p.DefaultValue, toBicepLiteral(p.DefaultValue, 0)
 	case p.Nullable:
@@ -167,7 +170,7 @@ func parameterDefault(p *types.Parameter) (value any, bicep string) {
 }
 
 // fillParameterFiles lists the values the parameter files assign to the parameters of the template.
-// The expression of a secure parameter is never copied (see paramCell).
+// The expression of a secure parameter (one that is or contains a secure value) is never copied (see paramCell).
 func fillParameterFiles(doc *types.Document, t *types.Template) {
 	if len(t.ParamFiles) == 0 {
 		return

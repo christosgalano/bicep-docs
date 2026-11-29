@@ -5,6 +5,7 @@ package template
 
 import (
 	"bufio"
+	"encoding/json"
 	"os"
 	"reflect"
 	"strings"
@@ -484,7 +485,7 @@ func TestParseTemplates(t *testing.T) {
 				Name: "local", Type: "#/definitions/localT", Metadata: &types.Metadata{Description: strPtr("A local value.")},
 				DefaultValue: map[string]any{"name": "a", "tags": map[string]any{}, "size": "small", "sizes": []any{}},
 			},
-			{Name: "settings", Type: "#/definitions/_1.settingsT", DefaultValue: map[string]any{"port": float64(80)}, Metadata: &types.Metadata{Description: strPtr("Shared settings.")}},
+			{Name: "settings", Type: "#/definitions/_1.settingsT", DefaultValue: map[string]any{"port": json.Number("80")}, Metadata: &types.Metadata{Description: strPtr("Shared settings.")}},
 			{Name: "size", Type: "#/definitions/_1.sizeT", DefaultValue: "small", Metadata: &types.Metadata{Description: strPtr("Size of the deployment.")}},
 			{Name: "tags", Type: "#/definitions/tagsT", DefaultValue: map[string]any{}, Metadata: &types.Metadata{Description: strPtr("Resource tags.")}},
 		},

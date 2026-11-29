@@ -649,3 +649,95 @@ func Test_GenerateDocs_exampleTemplate(t *testing.T) {
 		t.Errorf("--check on the generated example: %v", err)
 	}
 }
+
+// secureFixtureSecrets are the literal secrets of testdata/secure: defaults in main.bicep and values in dev.bicepparam
+// of parameters whose type is or contains a secure value (a user-defined or imported type, an array of it, a nested object).
+var secureFixtureSecrets = []string{
+	"DEFAULT-token-a1b2c3", "DEFAULT-user", "DEFAULT-pw-d4e5f6", "DEFAULT-list-g7h8i9", "DEFAULT-wrapped-user", "DEFAULT-wrapped-pw-j0k1l2",
+	"DEFAULT-imported-p6q7r8", "DEFAULT-plain-s9t0u1",
+	"LITERAL-token-v2w3x4", "LITERAL-user", "LITERAL-pw-y5z6a7", "LITERAL-list-b8c9d0", "LITERAL-wrapped-user", "LITERAL-wrapped-pw-e1f2g3",
+	"LITERAL-nullable-h4i5j6", "LITERAL-imported-k7l8m9", "LITERAL-plain-n0o1p2",
+}
+
+// copySecureFixture copies testdata/secure into a new temporary directory and returns it.
+func copySecureFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", "secure"))); err != nil {
+		t.Fatalf("failed to copy the fixture: %v", err)
+	}
+	return root
+}
+
+// Test_GenerateDocs_secureTypesNeverLeak compiles a template whose parameters are typed with secure user-defined types
+// (also imported ones, arrays, nested objects and nullable types) and checks that neither the defaults nor the values
+// of the parameter file appear anywhere in the Markdown or JSON output, in file and in directory mode.
+func Test_GenerateDocs_secureTypesNeverLeak(t *testing.T) {
+	sections := []types.Section{types.DescriptionSection, types.UsageSection, types.ParametersSection, types.ParameterFilesSection, types.OutputsSection}
+	tests := []struct {
+		name        string
+		format      types.Format
+		output      string
+		directory   bool
+		template    bool // render with the custom template testdata/secure/dump.tmpl
+		contains    []string
+		notContains []string
+	}{
+		{
+			name: "custom_template", format: types.FormatMarkdown, output: "README.md", template: true,
+			contains: []string{"token|secure=true||null", "name|secure=false|'visible-default'|\"visible-default\"", "name:'visible-value'", "// token: (secure default hidden)"},
+		},
+		{
+			name: "markdown_file_mode", format: types.FormatMarkdown, output: "README.md",
+			contains: []string{"| name | `'visible-value'` |", "| token | (secure) |", "| account | (secure) |", "// token: (secure default hidden)", "name: 'visible-default'"},
+		},
+		{
+			name: "markdown_directory_mode", format: types.FormatMarkdown, output: "README.md", directory: true,
+			contains: []string{"| name | `'visible-value'` |", "| token | (secure) |", "| maybe | (secure) |", "// account: (secure default hidden)"},
+		},
+		{
+			name: "json_file_mode", format: types.FormatJSON, output: "main.docs.json",
+			contains:    []string{`"secure": true`, `"value": "'visible-value'"`, `"defaultValue": "visible-default"`, "// tokens: (secure default hidden)"},
+			notContains: []string{`"defaultBicep": "'DEFAULT`},
+		},
+		{
+			name: "json_directory_mode", format: types.FormatJSON, output: "main.docs.json", directory: true,
+			contains: []string{`"secure": true`, `"value": "'visible-value'"`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := copySecureFixture(t)
+			opts := types.Options{Sections: sections, Format: tt.format, Mode: types.ModeReplace}
+			if tt.template {
+				opts.Template = filepath.Join("testdata", "secure", "dump.tmpl")
+			}
+			out := filepath.Join(root, tt.output)
+			input := filepath.Join(root, "main.bicep")
+			if tt.directory {
+				input = root
+			}
+			if err := GenerateDocs(input, out, &opts); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			got := readFile(t, out)
+			checkContains(t, got, tt.contains, append(tt.notContains, secureFixtureSecrets...))
+		})
+	}
+}
+
+// checkContains reports every string of contains that is missing from got and every string of notContains that is in it.
+func checkContains(t *testing.T, got string, contains, notContains []string) {
+	t.Helper()
+	for _, want := range contains {
+		if !strings.Contains(got, want) {
+			t.Errorf("output does not contain %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range notContains {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("output contains %q:\n%s", unwanted, got)
+		}
+	}
+}

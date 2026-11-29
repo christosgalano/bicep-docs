@@ -99,6 +99,9 @@ type DocExtension struct {
 // ("string[]", "myType[]"). Required parameters have no default. For the others, DefaultValue is the default
 // as a decoded JSON value and DefaultBicep the same in Bicep syntax; a nullable parameter without a default
 // has no DefaultValue and the DefaultBicep "null".
+//
+// Secure is also set if the type contains a secure value (a user-defined type with a secure property, an array
+// of secure items, ...). The default of a secure parameter is never included: it has neither DefaultValue nor DefaultBicep.
 type DocParameter struct {
 	Name          string `json:"name"`
 	Type          string `json:"type"`

@@ -43,6 +43,9 @@ const (
 	usageParamsIndent = 2      // Nesting level of the parameters inside the module block of the usage example.
 	usageBlockIndent  = "    " // Indentation of the parameters inside the module block of the usage example.
 
+	// Text that replaces the default value of a secure parameter in the usage example (shown as a comment).
+	usageSecureDefault = "(secure default hidden)"
+
 	// Prefix of the notes that follow the usage example (a Markdown block quote).
 	usageNotePrefix = "> Note: "
 
@@ -434,6 +437,8 @@ func generateParametersSection(template *types.Template, showAllDecorators bool)
 	for i, parameter := range template.Parameters {
 		var defaultValue string
 		switch {
+		case hidesDefault(&parameter):
+			defaultValue = paramSecureValue
 		case parameter.DefaultValue != nil:
 			jsonValue, err := json.Marshal(parameter.DefaultValue)
 			if err != nil {
@@ -822,6 +827,11 @@ func generateUsageSection(template *types.Template) (string, error) {
 	return builder.String(), nil
 }
 
+// hidesDefault reports whether the default value of the parameter must not be shown, because it is secure.
+func hidesDefault(p *types.Parameter) bool {
+	return p.Secure && p.DefaultValue != nil
+}
+
 // usageExample returns the Bicep code of the usage example of the template (without a trailing line break)
 // and the notes that go with it, in the order they are shown.
 func usageExample(template *types.Template) (snippet string, notes []string) {
@@ -843,6 +853,10 @@ func usageExample(template *types.Template) (snippet string, notes []string) {
 	hasFallback, hasDefaultOnly := false, false
 	for _, parameter := range template.Parameters {
 		if parameter.IsRequired() {
+			continue
+		}
+		if hidesDefault(&parameter) {
+			builder.WriteString(usageBlockIndent + "// " + parameter.Name + ": " + usageSecureDefault + "\n")
 			continue
 		}
 		hasFallback = hasFallback || hasUnconvertibleExpression(parameter.DefaultValue)

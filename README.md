@@ -218,10 +218,10 @@ Every field except `schemaVersion`, `required` and the names and types is omitte
 | `variables`            | `name`, `description`, `exportable`                                                                                                                                                       |
 | `outputs`              | `name`, `type`, `nullable`, `secure`, `description`, `minLength`, `maxLength`, `minValue`, `maxValue`                                                                                     |
 
-- A `type` is plain: a primitive type, the name of a user-defined type, or an array (`string[]`, `myType[]`). The security flag is the separate field `secure`, so `securestring` is `string` with `"secure": true`
+- A `type` is plain: a primitive type, the name of a user-defined type, or an array (`string[]`, `myType[]`). The security flag is the separate field `secure`, so `securestring` is `string` with `"secure": true`. A parameter whose type contains a secure value (a `@secure()` user-defined type, an object with a `@secure()` property, an array of such types) is `secure` too
 - Descriptions are raw text (line breaks are not replaced by `<br>` as in the Markdown tables)
 - `defaultValue` is the default of a parameter as JSON and `defaultBicep` the same in Bicep syntax. Required parameters have neither. A nullable parameter without a default has no `defaultValue` and the `defaultBicep` `null`
-- The values of secure parameters in `parameterFiles` are never included: `secure` is set instead of `value`
+- The values of secure parameters in `parameterFiles` are never included: `secure` is set instead of `value`. Likewise a secure parameter has neither `defaultValue` nor `defaultBicep`, and the usage snippet comments its line out (`// name: (secure default hidden)`)
 - Sections that are not selected, or that are empty, are omitted. The order of the keys is fixed, and the items keep the order of the Markdown tables, so the output is deterministic
 
 **Schema compatibility:** within a `schemaVersion`, changes are additive only: new keys may appear, but existing keys are neither renamed, removed nor changed in meaning. A change that is not additive increases `schemaVersion`. Consumers should ignore keys they do not know.

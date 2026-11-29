@@ -1,6 +1,7 @@
 package types
 
 import (
+	"bytes"
 	"regexp"
 	"sort"
 	"strings"
@@ -8,7 +9,9 @@ import (
 	jsoniter "github.com/json-iterator/go"
 )
 
-var json = jsoniter.ConfigCompatibleWithStandardLibrary
+// json is the decoder of the compiled template. Numbers inside values of type any (defaults, allowed values)
+// are decoded as json.Number, so that integers beyond 2^53 keep their exact value.
+var json = jsoniter.Config{EscapeHTML: true, SortMapKeys: true, ValidateJsonRawMessage: true, UseNumber: true}.Froze()
 
 // importNamespaceRegex matches the compiler-generated namespace (e.g. "_1.") that prefixes the definitions
 // of types imported through a wildcard import (import * as alias from '...').
@@ -109,9 +112,21 @@ func applyResourceDerivedType(typ *string, items *Items, metadata *Metadata) {
 	}
 }
 
+// UnmarshalJSON unmarshals the items of an array type. The compiler emits "items": false for tuple types
+// (the extra items are forbidden), which carries no item type: it is decoded as empty Items.
+func (i *Items) UnmarshalJSON(data []byte) error {
+	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 && (trimmed[0] == 't' || trimmed[0] == 'f') { // true or false.
+		*i = Items{}
+		return nil
+	}
+	type Alias Items
+	return json.Unmarshal(data, (*Alias)(i))
+}
+
 // UnmarshalJSON unmarshals a JSON object into a Parameter.
 // The type field can be either a type or a $ref.
 // Secure is derived from the ARM type: "securestring" and "secureObject" map to Secure=true.
+// (Template.UnmarshalJSON also sets it for parameters whose user-defined type contains a secure value.)
 func (p *Parameter) UnmarshalJSON(data []byte) error {
 	type Alias Parameter
 	aux := &struct {
@@ -344,9 +359,14 @@ func (t *Template) UnmarshalJSON(data []byte) error { //nolint:gocyclo // Comple
 	}
 
 	// Process parameters
+	secureParams, err := secureParameters(data)
+	if err != nil {
+		return err
+	}
 	for _, name := range sortedKeys(aux.Parameters) {
 		param := aux.Parameters[name]
 		param.Name = name
+		param.Secure = param.Secure || secureParams[name]
 		t.Parameters = append(t.Parameters, param)
 	}
 
