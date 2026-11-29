@@ -35,6 +35,7 @@ const (
 	modeRestoreOK  = "restore_ok"  // Compiles fail with BCP190 until 'restore' ran.
 	modeRestoreBad = "restore_bad" // Compiles fail with BCP192 and 'restore' fails.
 	modeMarker     = "marker"      // jsonrpc only creates the marker file and exits.
+	modeNoise      = "noise"       // Sends requests, notifications and messages with odd ids before every response.
 )
 
 type fakeRequest struct {
@@ -139,6 +140,9 @@ func serveRequest(mode string, out io.Writer, req fakeRequest, held *[]fakeReque
 
 // fakeReply answers req.
 func fakeReply(mode string, out io.Writer, req fakeRequest) {
+	if mode == modeNoise {
+		writeNoise(mode, out, req.ID)
+	}
 	msg := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 	switch req.Method {
 	case "bicep/version":
@@ -158,6 +162,21 @@ func fakeReply(mode string, out io.Writer, req fakeRequest) {
 		msg["error"] = map[string]any{"code": -32601, "message": "method not found"}
 	}
 	writeFakeFrame(mode, out, msg)
+}
+
+// writeNoise writes the messages that the engine must ignore: a request of the server whose id is the one of the
+// pending call (with a result that would break the call if it were taken for the response), a notification, and
+// responses whose id is not an integer.
+func writeNoise(mode string, out io.Writer, id int64) {
+	for _, msg := range []map[string]any{
+		{"jsonrpc": "2.0", "id": id, "method": "workspace/configuration", "params": map[string]any{}, "result": map[string]any{"wrong": true}},
+		{"jsonrpc": "2.0", "method": "window/logMessage", "params": map[string]any{"message": "hello"}},
+		{"jsonrpc": "2.0", "id": "string-id", "result": map[string]any{"wrong": true}},
+		{"jsonrpc": "2.0", "id": 1.5, "result": map[string]any{"wrong": true}},
+		{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "parse error"}},
+	} {
+		writeFakeFrame(mode, out, msg)
+	}
 }
 
 func compileReply(mode string, req fakeRequest, msg map[string]any) {

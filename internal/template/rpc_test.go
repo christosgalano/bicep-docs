@@ -14,6 +14,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	json "github.com/json-iterator/go"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/christosgalano/bicep-docs/internal/types"
@@ -287,6 +288,69 @@ func TestRPCEngine_outOfOrderResponses(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRPCEngine_ignoresServerMessages(t *testing.T) {
+	e := mustStartFake(t, modeNoise) // The handshake already goes through the noise.
+	if e.Version() != fakeVersion {
+		t.Errorf("Version() = %q, want %q", e.Version(), fakeVersion)
+	}
+	withTimeout(t, func() {
+		var g errgroup.Group
+		for i := range 10 {
+			g.Go(func() error {
+				name := fmt.Sprintf("f%d.bicep", i)
+				got, err := e.Compile(filepath.Join(t.TempDir(), name))
+				if err != nil {
+					return err
+				}
+				if want := `{"compiled":"` + name + `"}`; string(got) != want {
+					return fmt.Errorf("got %q, want %q", got, want)
+				}
+				return nil
+			})
+		}
+		if err := g.Wait(); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestRPCMessage_responseID(t *testing.T) {
+	tests := []struct {
+		name   string
+		body   string
+		wantID int64
+		wantOK bool
+	}{
+		{name: "response", body: `{"id": 7, "result": {}}`, wantID: 7, wantOK: true},
+		{name: "error_response", body: `{"id": 8, "error": {"code": 1, "message": "x"}}`, wantID: 8, wantOK: true},
+		{name: "request_of_the_server", body: `{"id": 7, "method": "workspace/configuration"}`},
+		{name: "notification", body: `{"method": "window/logMessage"}`},
+		{name: "null_method_is_no_method", body: `{"id": 7, "method": null, "result": {}}`, wantID: 7, wantOK: true},
+		{name: "string_id", body: `{"id": "7", "result": {}}`},
+		{name: "fractional_id", body: `{"id": 7.5, "result": {}}`},
+		{name: "null_id", body: `{"id": null, "error": {"code": -32700, "message": "x"}}`},
+		{name: "no_id", body: `{"result": {}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var msg rpcMessage
+			if err := json.Unmarshal([]byte(tt.body), &msg); err != nil {
+				t.Fatal(err)
+			}
+			id, ok := msg.responseID()
+			if id != tt.wantID || ok != tt.wantOK {
+				t.Errorf("responseID() = %d, %v, want %d, %v", id, ok, tt.wantID, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestHandshakeTimeout(t *testing.T) {
+	if handshakeTimeout != 20*time.Second {
+		t.Errorf("handshakeTimeout = %v, want 20s", handshakeTimeout)
+	}
 }
 
 func TestRPCEngine_concurrentCalls(t *testing.T) {

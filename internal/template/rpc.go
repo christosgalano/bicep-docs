@@ -23,7 +23,7 @@ import (
 // Timeouts of the jsonrpc engine. They are variables so that tests can shorten them.
 var (
 	// The handshake timeout bounds the 'bicep/version' handshake after the server was started.
-	handshakeTimeout = 60 * time.Second
+	handshakeTimeout = 20 * time.Second
 	// The close timeout is how long Close waits for the server to exit after its stdin was closed, before killing it.
 	closeTimeout = 5 * time.Second
 	// The reap timeout is how long the engine waits for a server whose stdout was closed to exit, before killing it.
@@ -66,11 +66,25 @@ type rpcRequest struct {
 	Params  any    `json:"params"`
 }
 
-// rpcMessage is a message received from the server: a response (ID set) or a notification/request (ID nil).
+// rpcMessage is a message received from the server: a response (a message without Method and with an integer ID),
+// or a request or notification of the server (Method set), which the engine does not serve.
+// ID is kept raw: only an integer id can belong to a call of the engine.
 type rpcMessage struct {
-	ID     *int64          `json:"id"`
+	ID     json.RawMessage `json:"id"`
+	Method json.RawMessage `json:"method"`
 	Result json.RawMessage `json:"result"`
 	Error  *rpcError       `json:"error"`
+}
+
+// responseID returns the id of the call that the message answers. The boolean is false if the message is not a
+// response to a call of the engine: it has a method (a request or notification of the server, whose id has nothing
+// to do with the ids of the engine), or its id is absent or not an integer.
+func (m *rpcMessage) responseID() (id int64, ok bool) {
+	if len(m.Method) > 0 && string(m.Method) != "null" {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(string(m.ID), 10, 64)
+	return id, err == nil
 }
 
 // rpcError is the error object of a JSON-RPC response. The data of the error (a stack trace for Bicep) is deliberately dropped.
@@ -370,19 +384,21 @@ func (e *rpcEngine) readLoop(stdout io.Reader) {
 	e.shutdown(loopErr)
 }
 
-// dispatch hands the response in body to its pending call. Messages without an id (notifications) and responses
-// to calls that gave up are dropped. An undecodable message is a protocol violation and ends the loop.
+// dispatch hands the response in body to its pending call. Anything else is dropped: notifications and requests of the
+// server (messages with a method), messages without an integer id, and responses to calls that gave up.
+// An undecodable message is a protocol violation and ends the loop.
 func (e *rpcEngine) dispatch(body []byte) error {
 	var msg rpcMessage
 	if err := json.Unmarshal(body, &msg); err != nil {
 		return fmt.Errorf("invalid message from the server: %w", err)
 	}
-	if msg.ID == nil {
+	id, isResponse := msg.responseID()
+	if !isResponse {
 		return nil
 	}
 	e.mu.Lock()
-	ch, ok := e.pending[*msg.ID]
-	delete(e.pending, *msg.ID)
+	ch, ok := e.pending[id]
+	delete(e.pending, id)
 	e.mu.Unlock()
 	if !ok {
 		return nil
