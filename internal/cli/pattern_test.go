@@ -17,8 +17,12 @@ func Test_outputFileName(t *testing.T) {
 	tests := []struct {
 		name      string
 		bicepFile string
+		format    types.Format
 		expected  string
 	}{
+		{name: "json_main", bicepFile: filepath.Join("d", "main.bicep"), format: types.FormatJSON, expected: "main.docs.json"},
+		{name: "json_other", bicepFile: filepath.Join("d", "storage.module.bicep"), format: types.FormatJSON, expected: "storage.module.docs.json"},
+		{name: "json_readme_is_not_special", bicepFile: filepath.Join("d", "readme.bicep"), format: types.FormatJSON, expected: "readme.docs.json"},
 		{name: "main_only_match", bicepFile: filepath.Join("d", "main.bicep"), expected: "README.md"},
 		{name: "main_among_many", bicepFile: filepath.Join("d", "main.bicep"), expected: "README.md"},
 		{name: "other_only_match", bicepFile: filepath.Join("d", "storage.bicep"), expected: "storage.md"},
@@ -29,7 +33,7 @@ func Test_outputFileName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := outputFileName(tt.bicepFile); got != tt.expected {
+			if got := outputFileName(tt.bicepFile, tt.format); got != tt.expected {
 				t.Errorf("outputFileName: got %q, want %q", got, tt.expected)
 			}
 		})
@@ -42,25 +46,51 @@ func Test_planTargets(t *testing.T) {
 	tests := []struct {
 		name          string
 		matches       []string
+		format        types.Format
 		expected      []target
 		expectedError error
 	}{
 		{name: "no_matches", matches: nil, expected: nil},
 		{
+			name:    "json_names_every_file_after_its_stem",
+			matches: []string{d("a", "main.bicep"), d("a", "network.module.bicep"), d("b", "main.bicep")},
+			format:  types.FormatJSON,
+			expected: []target{
+				{bicep: d("a", "main.bicep"), output: d("a", "main.docs.json")},
+				{bicep: d("a", "network.module.bicep"), output: d("a", "network.module.docs.json")},
+				{bicep: d("b", "main.bicep"), output: d("b", "main.docs.json")},
+			},
+		},
+		{
+			name:    "json_readme_does_not_collide",
+			matches: []string{d("a", "main.bicep"), d("a", "readme.bicep")},
+			format:  types.FormatJSON,
+			expected: []target{
+				{bicep: d("a", "main.bicep"), output: d("a", "main.docs.json")},
+				{bicep: d("a", "readme.bicep"), output: d("a", "readme.docs.json")},
+			},
+		},
+		{
+			name:          "json_case_insensitive_collision",
+			matches:       []string{d("a", "Main.bicep"), d("a", "main.bicep")},
+			format:        types.FormatJSON,
+			expectedError: ErrOutputCollision,
+		},
+		{
 			name:    "single_per_directory",
 			matches: []string{d("a", "storage.bicep"), d("b", "main.bicep")},
 			expected: []target{
-				{bicep: d("a", "storage.bicep"), markdown: d("a", "storage.md")},
-				{bicep: d("b", "main.bicep"), markdown: d("b", "README.md")},
+				{bicep: d("a", "storage.bicep"), output: d("a", "storage.md")},
+				{bicep: d("b", "main.bicep"), output: d("b", "README.md")},
 			},
 		},
 		{
 			name:    "multiple_in_directory",
 			matches: []string{d("a", "main.bicep"), d("a", "network.module.bicep"), d("a", "storage.module.bicep")},
 			expected: []target{
-				{bicep: d("a", "main.bicep"), markdown: d("a", "README.md")},
-				{bicep: d("a", "network.module.bicep"), markdown: d("a", "network.module.md")},
-				{bicep: d("a", "storage.module.bicep"), markdown: d("a", "storage.module.md")},
+				{bicep: d("a", "main.bicep"), output: d("a", "README.md")},
+				{bicep: d("a", "network.module.bicep"), output: d("a", "network.module.md")},
+				{bicep: d("a", "storage.module.bicep"), output: d("a", "storage.module.md")},
 			},
 		},
 		{
@@ -76,7 +106,7 @@ func Test_planTargets(t *testing.T) {
 			name:    "readme_prefix_is_fine",
 			matches: []string{d("a", "readme.module.bicep")},
 			expected: []target{
-				{bicep: d("a", "readme.module.bicep"), markdown: d("a", "readme.module.md")},
+				{bicep: d("a", "readme.module.bicep"), output: d("a", "readme.module.md")},
 			},
 		},
 		{
@@ -88,7 +118,7 @@ func Test_planTargets(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := planTargets(tt.matches)
+			got, err := planTargets(tt.matches, tt.format)
 			if !errors.Is(err, tt.expectedError) {
 				t.Fatalf("error: got %v, want %v", err, tt.expectedError)
 			}

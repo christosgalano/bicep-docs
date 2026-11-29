@@ -124,7 +124,8 @@ func Test_generateDocsFromBicepFile(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := generateDocsFromBicepFile(tt.bicepFile, tt.markdownFile, &types.Options{Verbose: tt.verbose, Sections: tt.sections, ShowAllDecorators: tt.showAllDecorators, Mode: types.ModeReplace})
+			opts := &types.Options{Verbose: tt.verbose, Sections: tt.sections, ShowAllDecorators: tt.showAllDecorators, Mode: types.ModeReplace}
+			err := generateDocsFromBicepFile(tt.bicepFile, tt.markdownFile, opts, io.Discard)
 			if tt.expected != "" {
 				if err == nil {
 					t.Errorf("generateDocsFromBicepFile() expected error but got none")

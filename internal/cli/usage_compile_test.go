@@ -55,7 +55,7 @@ func TestGenerateDocs_usage_snippet_compiles(t *testing.T) {
 			name:     "tricky_defaults",
 			fixture:  filepath.Join("testdata", "usage", "main.bicep"),
 			required: map[string]string{"rName": "'x'", "rCount": "1"},
-			support:  "param pQuote string = 'q'\n",
+			support:  "param pQuote string = 'q'\nparam pNum int = 2\nparam pFlag bool = true\nparam pOpt string?\nparam pSrcObj object = {}\nparam pSrcArr array = []\n",
 		},
 	}
 
@@ -76,6 +76,10 @@ func TestGenerateDocs_usage_snippet_compiles(t *testing.T) {
 			doc, err := os.ReadFile(readme)
 			if err != nil {
 				t.Fatalf("failed to read generated docs: %v", err)
+			}
+
+			if strings.Contains(string(doc), "ARM template expressions") {
+				t.Errorf("a default could not be converted to Bicep:\n%s", doc)
 			}
 
 			snippet := strings.Replace(usageSnippet(t, string(doc)), usageModulePlaceholder, "'module.bicep'", 1)

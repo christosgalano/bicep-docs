@@ -1,0 +1,30 @@
+# {{ .Title }}
+
+{{ .Description | default "No description available." }}
+
+## Usage
+
+```bicep
+{{ .Usage.Snippet }}
+```
+{{ if .Resources }}
+## Resources
+
+| Name | Type | API version |
+| --- | --- | --- |
+{{- range .Resources }}
+| {{ code .SymbolicName }} | {{ if .DocsURL }}[{{ .Type }}]({{ .DocsURL }}){{ else }}{{ .Type }}{{ end }} | {{ .APIVersion | default "-" }} |
+{{- end }}
+{{ end }}
+## Parameters
+
+| Name | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+{{- range .Parameters }}
+| {{ code .Name }} | {{ .Type }}{{ if .Secure }} (secure){{ end }} | {{ if .Required }}yes{{ else }}no{{ end }} | {{ if .DefaultBicep }}{{ if eq .Type "object" }}{{ toJSON .DefaultValue | code | mdEscape }}{{ else }}{{ .DefaultBicep | code | mdEscape }}{{ end }}{{ else }}-{{ end }} | {{ .Description | default "-" | mdEscape }}{{ if .AllowedValues }} Allowed: {{ range $i, $v := .AllowedValues }}{{ if $i }}, {{ end }}{{ bicepLiteral $v | code }}{{ end }}.{{ end }} |
+{{- end }}
+
+## Outputs
+{{ range .Outputs }}
+- {{ code .Name }} ({{ .Type }}): {{ .Description | default "-" }}
+{{- end }}

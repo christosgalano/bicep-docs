@@ -39,8 +39,8 @@ func formatConfig(c *fileConfig) string {
 		}
 		return strconv.FormatBool(*b)
 	}
-	return fmt.Sprintf("{Input:%s Output:%s Mode:%s Pattern:%s IncludeSections:%q ExcludeSections:%q ShowAllDecorators:%s NoTitle:%s Verbose:%s}",
-		derefStr(c.Input), derefStr(c.Output), derefStr(c.Mode), derefStr(c.Pattern), c.IncludeSections, c.ExcludeSections,
+	return fmt.Sprintf("{Input:%s Output:%s Mode:%s Format:%s Template:%s Pattern:%s Engine:%s IncludeSections:%q ExcludeSections:%q ShowAllDecorators:%s NoTitle:%s Verbose:%s}",
+		derefStr(c.Input), derefStr(c.Output), derefStr(c.Mode), derefStr(c.Format), derefStr(c.Template), derefStr(c.Pattern), derefStr(c.Engine), c.IncludeSections, c.ExcludeSections,
 		derefBool(c.ShowAllDecorators), derefBool(c.NoTitle), derefBool(c.Verbose))
 }
 
@@ -78,6 +78,7 @@ func Test_loadConfig(t *testing.T) {
 				Output:            strPtr(filepath.Join("testdata", "config", "docs", "README.md")),
 				Mode:              strPtr("inject"),
 				Pattern:           strPtr("*.bicep"),
+				Engine:            strPtr("build"),
 				IncludeSections:   []string{"resources", "parameters"},
 				ShowAllDecorators: boolPtr(true),
 				NoTitle:           boolPtr(true),
@@ -241,7 +242,7 @@ func Test_resolveOptions(t *testing.T) {
 	defaults := settings{
 		input:  "in",
 		output: "README.md",
-		opts:   types.Options{Sections: allSections, Mode: types.ModeAuto, Pattern: defaultPattern},
+		opts:   types.Options{Sections: allSections, Mode: types.ModeAuto, Format: types.FormatMarkdown, Engine: types.EngineAuto, Pattern: defaultPattern},
 	}
 	with := func(f func(s *settings)) settings {
 		s := defaults
@@ -437,6 +438,30 @@ func Test_resolveOptions(t *testing.T) {
 			args:          []string{"-i", "in", "--mode", "append"},
 			cfg:           nil,
 			expectedError: types.ErrInvalidMode,
+		},
+		{
+			name:     "config_engine",
+			args:     []string{"-i", "in"},
+			cfg:      &fileConfig{Engine: strPtr("build")},
+			expected: with(func(s *settings) { s.opts.Engine = types.EngineBuild }),
+		},
+		{
+			name:     "flag_engine_overrides_config",
+			args:     []string{"-i", "in", "--engine", "jsonrpc"},
+			cfg:      &fileConfig{Engine: strPtr("build")},
+			expected: with(func(s *settings) { s.opts.Engine = types.EngineJSONRPC }),
+		},
+		{
+			name:          "invalid_config_engine",
+			args:          []string{"-i", "in"},
+			cfg:           &fileConfig{Engine: strPtr("docker")},
+			expectedError: types.ErrInvalidEngine,
+		},
+		{
+			name:          "invalid_flag_engine",
+			args:          []string{"-i", "in", "--engine", "docker"},
+			cfg:           nil,
+			expectedError: types.ErrInvalidEngine,
 		},
 		{name: "missing_input", args: nil, cfg: &fileConfig{}, expectedError: ErrMissingInput},
 		{name: "empty_config_input", args: nil, cfg: &fileConfig{Input: strPtr("")}, expectedError: ErrMissingInput},

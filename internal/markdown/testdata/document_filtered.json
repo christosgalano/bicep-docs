@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "parameters": [
+    {
+      "name": "count",
+      "type": "int",
+      "required": false,
+      "defaultValue": 0,
+      "defaultBicep": "0",
+      "minValue": 0,
+      "maxValue": 10
+    },
+    {
+      "name": "enabled",
+      "type": "bool",
+      "required": false,
+      "defaultValue": false,
+      "defaultBicep": "false"
+    },
+    {
+      "name": "location",
+      "type": "string",
+      "required": false,
+      "description": "The location.",
+      "defaultValue": "westeurope",
+      "defaultBicep": "'westeurope'",
+      "allowedValues": [
+        "westeurope",
+        "northeurope"
+      ],
+      "minLength": 3,
+      "maxLength": 20
+    },
+    {
+      "name": "optional",
+      "type": "string",
+      "required": false,
+      "nullable": true,
+      "defaultBicep": "null"
+    },
+    {
+      "name": "password",
+      "type": "string",
+      "required": true,
+      "secure": true
+    },
+    {
+      "name": "settings",
+      "type": "object",
+      "required": false,
+      "defaultValue": {
+        "a": "<tag>",
+        "b": [
+          "x",
+          2
+        ]
+      },
+      "defaultBicep": "{\n  a: '<tag>'\n  b: [\n    'x'\n    2\n  ]\n}"
+    },
+    {
+      "name": "sizes",
+      "type": "sizeT[]",
+      "required": false,
+      "defaultValue": [],
+      "defaultBicep": "[]"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "id",
+      "type": "string",
+      "description": "The ID."
+    },
+    {
+      "name": "key",
+      "type": "string",
+      "secure": true
+    },
+    {
+      "name": "limited",
+      "type": "int",
+      "nullable": true,
+      "minValue": 1
+    }
+  ]
+}

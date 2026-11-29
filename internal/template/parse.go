@@ -5,6 +5,7 @@ package template
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -35,9 +36,9 @@ var (
 )
 
 // ParseTemplates parses the Bicep and ARM templates and returns a populated types.Template struct.
-// It takes the paths to the Bicep file and ARM file as input parameters.
+// It takes the path to the Bicep file and the compiled ARM template (JSON) as input parameters.
 // The function returns a pointer to the types.Template struct and an error, if any.
-func ParseTemplates(bicepFile, armFile string) (*types.Template, error) {
+func ParseTemplates(bicepFile string, armJSON []byte) (*types.Template, error) {
 	var err error
 	var template types.Template
 	template.FileName = bicepFile
@@ -50,7 +51,7 @@ func ParseTemplates(bicepFile, armFile string) (*types.Template, error) {
 	}
 
 	// Parse ARM template
-	err = parseArmTemplate(armFile, &template)
+	err = parseArmTemplate(armJSON, &template)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse ARM template: %w", err)
 	}
@@ -81,24 +82,9 @@ func ParseTemplates(bicepFile, armFile string) (*types.Template, error) {
 	return &template, nil
 }
 
-// parseArmTemplate parses the specified ARM template file and populates the provided template struct.
-// It opens the JSON file, decodes the ARM template into the template struct, and returns any errors encountered.
-func parseArmTemplate(armFile string, template *types.Template) error {
-	// Open JSON file
-	file, err := os.Open(armFile)
-	if err != nil {
-		return fmt.Errorf("failed to open file: %w", err)
-	}
-	defer file.Close()
-
-	// Decode ARM template into Template struct
-	decoder := json.NewDecoder(file)
-	err = decoder.Decode(&template)
-	if err != nil {
-		return err
-	}
-
-	return nil
+// parseArmTemplate decodes the compiled ARM template (JSON) into the provided template struct.
+func parseArmTemplate(armJSON []byte, template *types.Template) error {
+	return json.NewDecoder(bytes.NewReader(armJSON)).Decode(&template)
 }
 
 // parseBicepTemplate parses a Bicep template file and extracts the modules, resources, and variables defined in the file.

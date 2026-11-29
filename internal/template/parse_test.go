@@ -5,6 +5,8 @@ package template
 
 import (
 	"bufio"
+	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -483,7 +485,7 @@ func TestParseTemplates(t *testing.T) {
 				Name: "local", Type: "#/definitions/localT", Metadata: &types.Metadata{Description: strPtr("A local value.")},
 				DefaultValue: map[string]any{"name": "a", "tags": map[string]any{}, "size": "small", "sizes": []any{}},
 			},
-			{Name: "settings", Type: "#/definitions/_1.settingsT", DefaultValue: map[string]any{"port": float64(80)}, Metadata: &types.Metadata{Description: strPtr("Shared settings.")}},
+			{Name: "settings", Type: "#/definitions/_1.settingsT", DefaultValue: map[string]any{"port": json.Number("80")}, Metadata: &types.Metadata{Description: strPtr("Shared settings.")}},
 			{Name: "size", Type: "#/definitions/_1.sizeT", DefaultValue: "small", Metadata: &types.Metadata{Description: strPtr("Size of the deployment.")}},
 			{Name: "tags", Type: "#/definitions/tagsT", DefaultValue: map[string]any{}, Metadata: &types.Metadata{Description: strPtr("Resource tags.")}},
 		},
@@ -522,19 +524,20 @@ func TestParseTemplates(t *testing.T) {
 				Description:  "The existing storage account.",
 			},
 		},
+		// Parameters typed from a resource are secure: the compiled template does not say which parts of the resource schema are secret.
 		Parameters: []types.Parameter{
-			{Name: "accountProps", Type: "resourceInput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
-			{Name: "derived", Type: "#/definitions/derivedT", Metadata: &types.Metadata{Description: strPtr("A type reference.")}},
+			{Name: "accountProps", Secure: true, Type: "resourceInput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
+			{Name: "derived", Secure: true, Type: "#/definitions/derivedT", Metadata: &types.Metadata{Description: strPtr("A type reference.")}},
 			{
-				Name: "ipRules", Type: "array", Metadata: &types.Metadata{Description: strPtr("IP rules.")},
+				Name: "ipRules", Secure: true, Type: "array", Metadata: &types.Metadata{Description: strPtr("IP rules.")},
 				Items: &types.Items{Type: strPtr("resourceInput<'" + stg + "'>.properties.networkAcls.ipRules[*]")},
 			},
 			{
-				Name: "networkAcls", Type: "resourceInput<'" + stg + "'>.properties.networkAcls", Nullable: true,
+				Name: "networkAcls", Secure: true, Type: "resourceInput<'" + stg + "'>.properties.networkAcls", Nullable: true,
 				Metadata: &types.Metadata{Description: strPtr("Optional network ACLs.")},
 			},
-			{Name: "skuName", Type: "resourceInput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
-			{Name: "tagValue", Type: "resourceInput<'" + stg + "'>.tags.*", Metadata: &types.Metadata{Description: strPtr("A tag value.")}},
+			{Name: "skuName", Secure: true, Type: "resourceInput<'" + stg + "'>.sku.name", Metadata: &types.Metadata{Description: strPtr("The SKU name.")}},
+			{Name: "tagValue", Secure: true, Type: "resourceInput<'" + stg + "'>.tags.*", Metadata: &types.Metadata{Description: strPtr("A tag value.")}},
 		},
 		Outputs: []types.Output{
 			{Name: "properties", Type: "resourceOutput<'" + stg + "'>.properties", Metadata: &types.Metadata{Description: strPtr("The storage account properties.")}},
@@ -686,7 +689,14 @@ func TestParseTemplates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ParseTemplates(tt.args.bicepFile, tt.args.armFile)
+			armJSON, readErr := os.ReadFile(tt.args.armFile)
+			if readErr != nil && !tt.wantErr {
+				t.Fatalf("failed to read %s: %v", tt.args.armFile, readErr)
+			}
+			if readErr != nil {
+				return
+			}
+			got, err := ParseTemplates(tt.args.bicepFile, armJSON)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ParseTemplates() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -715,9 +725,31 @@ func TestParseTemplates(t *testing.T) {
 	}
 }
 
+func TestParseTemplates_invalidARM(t *testing.T) {
+	tests := []struct {
+		name    string
+		armJSON []byte
+	}{
+		{name: "empty", armJSON: nil},
+		{name: "not_json", armJSON: []byte("Error BCP057")},
+		{name: "truncated", armJSON: []byte(`{"parameters": {`)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := ParseTemplates("testdata/basic.bicep", tt.armJSON); err == nil {
+				t.Error("ParseTemplates() expected an error, got nil")
+			}
+		})
+	}
+}
+
 func BenchmarkParseTemplates(b *testing.B) {
+	armJSON, err := os.ReadFile("testdata/extended.json")
+	if err != nil {
+		b.Fatal(err)
+	}
 	for i := 0; i < b.N; i++ {
-		_, err := ParseTemplates("testdata/extended.bicep", "testdata/extended.json")
+		_, err := ParseTemplates("testdata/extended.bicep", armJSON)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -1463,6 +1495,9 @@ func compareParameters(t *testing.T, got, want []types.Parameter) {
 		}
 		if got[i].Type != want[i].Type {
 			t.Errorf("Parameter[%d].Type = %v, want %v", i, got[i].Type, want[i].Type)
+		}
+		if got[i].Secure != want[i].Secure {
+			t.Errorf("Parameter[%d].Secure = %v, want %v", i, got[i].Secure, want[i].Secure)
 		}
 
 		if want[i].Items != nil && (got[i].Items == nil || !reflect.DeepEqual(got[i].Items.Type, want[i].Items.Type)) {

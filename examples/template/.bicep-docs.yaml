@@ -1,0 +1,15 @@
+# Config of the custom template example: `bicep-docs` in this directory renders bicep/main.bicep with docs.tmpl
+# into bicep/README.md (next to the input, as the config file provides it and no output is set).
+#
+# Relative paths are resolved against the directory of this file.
+input: bicep/main.bicep
+template: docs.tmpl
+
+# The template only sees the sections that are selected here: .Usage, .Resources, .Parameters and .Outputs
+# are empty otherwise.
+include-sections:
+  - description
+  - usage
+  - resources
+  - parameters
+  - outputs

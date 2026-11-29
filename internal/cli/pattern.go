@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+
+	"github.com/christosgalano/bicep-docs/internal/types"
 )
 
 // defaultPattern is the basename glob used in directory mode when none is given.
@@ -24,10 +26,13 @@ var (
 	ErrOutputCollision = errors.New("output collision")
 )
 
-// target pairs a Bicep file with the Markdown file documenting it.
+// jsonExtension is the extension of the JSON documentation files: '<stem>.docs.json'.
+const jsonExtension = ".docs.json"
+
+// target pairs a Bicep file with the file documenting it (Markdown or JSON, depending on the format).
 type target struct {
-	bicep    string
-	markdown string
+	bicep  string
+	output string
 }
 
 // validatePattern reports whether pattern is a well-formed glob (an error wrapping filepath.ErrBadPattern otherwise).
@@ -67,13 +72,17 @@ func findMatches(dirPath, pattern string) ([]string, error) {
 	return matches, err
 }
 
-// outputFileName returns the Markdown file name for a matched Bicep file.
+// outputFileName returns the documentation file name for a matched Bicep file.
 //
-// It is 'README.md' only for 'main.bicep', and '<stem>.md' for every other file
+// For Markdown it is 'README.md' only for 'main.bicep', and '<stem>.md' for every other file
 // (e.g. 'storage.module.bicep' -> 'storage.module.md'), so that a README that was not generated
 // from main.bicep is never overwritten.
-func outputFileName(bicepFile string) string {
+// For JSON it is '<stem>.docs.json' for every file, 'main.bicep' included ('main.docs.json').
+func outputFileName(bicepFile string, format types.Format) string {
 	base := filepath.Base(bicepFile)
+	if format == types.FormatJSON {
+		return strings.TrimSuffix(base, bicepExtension) + jsonExtension
+	}
 	if base == defaultPattern {
 		return defaultOutput
 	}
@@ -82,22 +91,23 @@ func outputFileName(bicepFile string) string {
 
 // planTargets assigns an output file to every match, in the order given.
 // It returns an error wrapping ErrOutputCollision if two matches would write the same file
-// (compared case-insensitively, since common file systems are), or if a match other than main.bicep is named
-// 'readme' in any case: on a case-insensitive file system its '<stem>.md' is the README.md of main.bicep.
-func planTargets(matches []string) ([]target, error) {
+// (compared case-insensitively, since common file systems are), or, for Markdown, if a match other than main.bicep
+// is named 'readme' in any case: on a case-insensitive file system its '<stem>.md' is the README.md of main.bicep.
+func planTargets(matches []string, format types.Format) ([]target, error) {
 	var targets []target
 	owners := make(map[string]string, len(matches))
 	for _, m := range matches {
-		if stem := strings.TrimSuffix(filepath.Base(m), bicepExtension); strings.EqualFold(stem, readmeStem) {
+		stem := strings.TrimSuffix(filepath.Base(m), bicepExtension)
+		if format != types.FormatJSON && strings.EqualFold(stem, readmeStem) {
 			return nil, fmt.Errorf("%w: %s would write %s, which is reserved for the README of main.bicep", ErrOutputCollision, m, stem+".md")
 		}
-		md := filepath.Join(filepath.Dir(m), outputFileName(m))
-		key := strings.ToLower(md)
+		out := filepath.Join(filepath.Dir(m), outputFileName(m, format))
+		key := strings.ToLower(out)
 		if other, taken := owners[key]; taken {
-			return nil, fmt.Errorf("%w: %s and %s would both write %s", ErrOutputCollision, other, m, md)
+			return nil, fmt.Errorf("%w: %s and %s would both write %s", ErrOutputCollision, other, m, out)
 		}
 		owners[key] = m
-		targets = append(targets, target{bicep: m, markdown: md})
+		targets = append(targets, target{bicep: m, output: out})
 	}
 	return targets, nil
 }
