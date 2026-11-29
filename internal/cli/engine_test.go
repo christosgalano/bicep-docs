@@ -69,7 +69,8 @@ func TestGenerateDocs_enginesProduceIdenticalDocs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sections, err := computeSectionDifference(defaultSections, "")
+			// The dependencies section is the one that depends on the engine: the build engine cannot provide it.
+			sections, err := computeSectionDifference(defaultSections, string(types.DependenciesSection))
 			if err != nil {
 				t.Fatal(err)
 			}

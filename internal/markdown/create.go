@@ -151,10 +151,16 @@ func buildMarkdownString(builder *strings.Builder, template *types.Template, opt
 		types.ResourcesSection: func(t *types.Template, _ bool) (string, error) {
 			return generateResourcesSection(t)
 		},
+		types.DependenciesSection: func(t *types.Template, _ bool) (string, error) {
+			return generateDependenciesSection(t)
+		},
 		types.ExtensionsSection: func(t *types.Template, _ bool) (string, error) {
 			return generateExtensionsSection(t)
 		},
-		types.ParametersSection:           generateParametersSection,
+		types.ParametersSection: generateParametersSection,
+		types.ParameterFilesSection: func(t *types.Template, _ bool) (string, error) {
+			return generateParameterFilesSection(t)
+		},
 		types.UserDefinedDataTypesSection: generateUserDefinedDataTypesSection,
 		types.UserDefinedFunctionsSection: generateUserDefinedFunctionsSection,
 		types.VariablesSection:            generateVariablesSection,
@@ -228,10 +234,16 @@ func estimateMarkdownSize(template *types.Template, sections []types.Section) in
 			baseSize += len(template.Modules) * 100 // Estimate 100 characters per module
 		case types.ResourcesSection:
 			baseSize += len(template.Resources) * 150 // Estimate 150 characters per resource
+		case types.DependenciesSection:
+			if template.Graph != nil {
+				baseSize += 100 + len(template.Graph.Edges)*80 // Estimate 80 characters per edge
+			}
 		case types.ExtensionsSection:
 			baseSize += len(template.Extensions) * 50 // Estimate 50 characters per extension
 		case types.ParametersSection:
 			baseSize += len(template.Parameters) * 50 // Estimate 50 characters per parameter
+		case types.ParameterFilesSection:
+			baseSize += len(template.ParamFiles) * len(template.Parameters) * 30 // Estimate 30 characters per cell
 		case types.UserDefinedDataTypesSection:
 			baseSize += len(template.UserDefinedDataTypes) * 50 // Estimate 50 characters per user-defined type
 		case types.UserDefinedFunctionsSection:

@@ -24,4 +24,4 @@ bicep-docs --input main.bicep --output include_sections.md --verbose --include-s
 bicep-docs --input main.bicep --output exclude_sections.md --verbose --exclude-sections description,usage,resources,modules,udfs,uddts,variables
 ```
 
-> NOTE: the sections included will be: default - excluded, where the default sections are: description, usage, modules, resources, parameters, udfs, uddts, variables, outputs.
+> NOTE: the sections included will be: default - excluded, where the default sections are: description, usage, modules, resources, dependencies, extensions, parameters, parameter-files, uddts, udfs, variables, outputs.

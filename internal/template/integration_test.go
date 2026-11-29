@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,6 +156,56 @@ func TestRPCEngine_DeploymentGraph_real(t *testing.T) {
 	}
 	if rg := findNode(graph.Nodes, "rg"); rg == nil || rg.Module || rg.Existing || rg.Source != "" {
 		t.Errorf("node rg = %+v, want a plain resource", rg)
+	}
+}
+
+// TestRPCEngine_DeploymentGraph_fixture records the graph that Bicep reports for a template with loops, conditions,
+// an existing resource, child resources (declared with 'parent:' and nested in their parent) and modules.
+// The symbolic name of a nested child is reported as is ("blob"), not qualified with its parent.
+func TestRPCEngine_DeploymentGraph_fixture(t *testing.T) {
+	tc := realToolchain(t)
+	rpc, err := newRPCEngine(tc.bicep)
+	if err != nil {
+		t.Fatalf("failed to start the jsonrpc engine: %v", err)
+	}
+	defer rpc.Close()
+
+	file := filepath.Join("testdata", "graph", "main.bicep")
+	if _, err := rpc.Compile(file); err != nil {
+		t.Fatalf("Compile() error: %v", err)
+	}
+	got, err := rpc.DeploymentGraph(file)
+	if err != nil {
+		t.Fatalf("DeploymentGraph() error: %v", err)
+	}
+
+	const storage = "Microsoft.Storage/storageAccounts"
+	want := &types.DeploymentGraph{
+		Nodes: []types.GraphNode{
+			{Name: "accounts", Type: storage},
+			{Name: "blob", Type: storage + "/blobServices"},
+			{Name: "container", Type: storage + "/blobServices/containers"},
+			{Name: "data", Type: storage},
+			{Name: "insights", Type: "Microsoft.Insights/components"},
+			{Name: "single", Type: moduleNodeType, Module: true, Source: "modules/storage.bicep"},
+			{Name: "storages", Type: moduleNodeType, Module: true, Source: "modules/storage.bicep"},
+			{Name: "subnet", Type: "Microsoft.Network/virtualNetworks/subnets"},
+			{Name: "vnet", Type: "Microsoft.Network/virtualNetworks", Existing: true},
+		},
+		Edges: []types.GraphEdge{
+			{From: "blob", To: "container"},
+			{From: "data", To: "blob"},
+			{From: "insights", To: "single"},
+			{From: "subnet", To: "storages"},
+			{From: "vnet", To: "subnet"},
+		},
+	}
+	slices.SortFunc(got.Nodes, func(a, b types.GraphNode) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(got.Edges, func(a, b types.GraphEdge) int {
+		return strings.Compare(a.From+"\x00"+a.To, b.From+"\x00"+b.To)
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("DeploymentGraph() = %+v, want %+v", got, want)
 	}
 }
 

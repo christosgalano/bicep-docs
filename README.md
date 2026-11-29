@@ -84,15 +84,15 @@ The default value for the output is `README.md`, relative to the directory where
 
 ### Arguments
 
-Regarding the arguments `--include-sections` and `--exclude-sections`, the available sections are: `description`, `usage`, `modules`, `resources`, `extensions`, `parameters`, `uddts`, `udfs`, `variables`, `outputs`.
+Regarding the arguments `--include-sections` and `--exclude-sections`, the available sections are: `description`, `usage`, `modules`, `resources`, `dependencies`, `extensions`, `parameters`, `parameter-files`, `uddts`, `udfs`, `variables`, `outputs`.
 
-The default sections ordered are `description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs`. The default input for `--exclude-sections` is `''`.  This ensures backward compatibility with the previous version.
+The default sections ordered are `description,usage,modules,resources,dependencies,extensions,parameters,parameter-files,uddts,udfs,variables,outputs`. The default input for `--exclude-sections` is `''`.  This ensures backward compatibility with the previous version.
 
 The order of the sections is respected when including them.
 
-When excluding sections, the result will be the default sections minus the excluded ones (e.g. `--exclude-sections description,usage` will include `modules,resources,extensions,parameters,uddts,udfs,variables,outputs` in that order).
+When excluding sections, the result will be the default sections minus the excluded ones (e.g. `--exclude-sections description,usage` will include `modules,resources,dependencies,extensions,parameters,parameter-files,uddts,udfs,variables,outputs` in that order).
 
-Both arguments cannot be provided at the same time, unless the `--include-sections` argument is the same as the default sections (e.g. `--include-sections description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs`).
+Both arguments cannot be provided at the same time, unless the `--include-sections` argument is the same as the default sections (e.g. `--include-sections description,usage,modules,resources,dependencies,extensions,parameters,parameter-files,uddts,udfs,variables,outputs`).
 
 The `--show-all-decorators` flag can be used to include additional columns in the documentation tables showing constraint information from Bicep decorators (allowed values, min/max constraints, exportable status, etc.). By default, these details are hidden to keep the documentation concise.
 
@@ -310,6 +310,10 @@ table of modules
 
 table of resources
 
+## Dependencies
+
+Mermaid diagram of the dependencies between the resources and modules
+
 ## Extensions
 
 table of extensions
@@ -317,6 +321,10 @@ table of extensions
 ## Parameters
 
 table of parameters
+
+## Parameter Files
+
+table of the values the .bicepparam files assign to the parameters
 
 ## User Defined Data Types (UDDTs)
 
@@ -407,6 +415,51 @@ The tool documents deployment-behavior constructs on resources and modules:
 - Resource-derived types are rendered in Bicep syntax, e.g. `resourceInput<'Microsoft.Storage/storageAccounts@2023-05-01'>.properties`
 - The usage section renders default values in Bicep syntax where the ARM expression can be converted safely. Expressions that use ARM-only functions (such as `if`, `equals`, `not` or `and`) or that contain escaped string literals cannot be converted safely and are shown as `'[...]'` (adjust them manually if needed)
 - If the Bicep build fails, every reported error diagnostic is shown, not only the first one
+
+### Dependencies
+
+The `dependencies` section draws the deployment graph of the template as a [Mermaid](https://mermaid.js.org/) flowchart, which GitHub, GitLab and many other Markdown renderers display as a diagram:
+
+````markdown
+## Dependencies
+
+```mermaid
+flowchart LR
+  n_identity[["identity<br/>../../modules/identity/main.bicep"]]
+  n_rg["rg<br/>Microsoft.Resources/resourceGroups"]
+  n_rg --> n_identity
+```
+````
+
+- An arrow points from a resource or module to the ones that depend on it, i.e. in deployment order
+- Resources are rectangles labeled with the symbolic name and the resource type; modules have a double border and show the module source; existing resources have a dashed border
+- Only the resources and modules that take part in a dependency are drawn; if there are none, the section is omitted
+- Nodes and edges are sorted, so the output is stable
+- The graph comes from the Bicep compiler, and only the `jsonrpc` [engine](#build-engine) can provide it. With the `build` engine (or an `auto` engine that fell back to it) the section is skipped and one warning is printed on stderr. With `--check` it is an error instead, because the documentation could not be compared without the section: use `--engine jsonrpc` or `--exclude-sections dependencies`
+
+### Parameter files
+
+The `parameter-files` section documents the values that `.bicepparam` files assign to the parameters of the template, one column per file:
+
+```markdown
+## Parameter Files
+
+| Parameter | `env/dev.bicepparam` | `env/prod.bicepparam` |
+| --- | --- | --- |
+| appName | `'webapp-dev'` | `'webapp-prod'` |
+| location | - | `'westeurope'`† |
+| loggingKey | (secure) | (secure) |
+
+† Inherited from `shared/base.bicepparam`
+```
+
+- A file belongs to a template if its `using` statement refers to it (files with `using none`, registry or template spec targets are ignored). With a directory input the whole directory tree is searched (hidden directories are skipped); with a file input, the directory of the template and its subdirectories
+- If no file targets the template, the section is omitted
+- Columns are the paths of the files relative to the template, with forward slashes, sorted
+- The values are the **source text** of the assignments, not evaluated values: `readEnvironmentVariable('NAME', 'default')` is shown as written. Comments are dropped, line breaks become spaces and expressions longer than 60 characters are truncated with `…`
+- `-` means that the file does not set the parameter
+- A value that comes from a file extended with `extends` is followed by `†`, and the file is named below the table
+- The value of a `@secure()` parameter is never shown, only `(secure)`
 
 ### Folder structure
 

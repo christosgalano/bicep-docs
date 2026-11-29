@@ -56,7 +56,7 @@ func Test_rootCmd_input_not_cobra_required(t *testing.T) {
 }
 
 func Test_defaultSections(t *testing.T) {
-	const want = "description,usage,modules,resources,extensions,parameters,uddts,udfs,variables,outputs"
+	const want = "description,usage,modules,resources,dependencies,extensions,parameters,parameter-files,uddts,udfs,variables,outputs"
 	if defaultSections != want {
 		t.Errorf("defaultSections = %q, want %q", defaultSections, want)
 	}
@@ -65,7 +65,10 @@ func Test_defaultSections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(sections) != 10 || sections[4] != types.ExtensionsSection {
-		t.Errorf("sections = %v, want extensions after resources", sections)
+	if len(sections) != 12 || sections[4] != types.DependenciesSection || sections[5] != types.ExtensionsSection {
+		t.Errorf("sections = %v, want dependencies after resources", sections)
+	}
+	if sections[7] != types.ParameterFilesSection || sections[6] != types.ParametersSection {
+		t.Errorf("sections = %v, want parameter-files right after parameters", sections)
 	}
 }

@@ -38,7 +38,8 @@ mode: auto
 
 # Sections to document, in order. Use either include-sections or exclude-sections, not both.
 # Setting -I/--include-sections or -E/--exclude-sections on the command line replaces both keys.
-# Available: description, usage, modules, resources, parameters, uddts, udfs, variables, outputs
+# Available: description, usage, modules, resources, dependencies, extensions, parameters, parameter-files, uddts, udfs, variables, outputs
+# (dependencies needs the jsonrpc engine; with --check, use engine: jsonrpc or exclude it)
 # include-sections:
 #   - description
 #   - parameters

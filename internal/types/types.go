@@ -340,6 +340,11 @@ type Template struct {
 	Variables            []Variable            `json:"-"`
 	Outputs              []Output              `json:"-"`
 	Metadata             *Metadata             `json:"metadata"`
+	// Graph is the deployment graph of the template. It is nil unless the dependencies section was requested
+	// and the engine could provide it.
+	Graph *DeploymentGraph `json:"-"`
+	// ParamFiles are the .bicepparam files that target the template. It is only filled if the parameter-files section was requested.
+	ParamFiles []ParamFile `json:"-"`
 	// DefinitionNames maps the original name of a definition (the key under "definitions", e.g. "_1.sizeT")
 	// to the name it is displayed under (e.g. "sizeT") for the definitions whose compiler namespace was stripped.
 	// It is nil if no definition was renamed. References to definitions that are not listed keep their original name.
@@ -354,8 +359,10 @@ const (
 	UsageSection                Section = "usage"
 	ModulesSection              Section = "modules"
 	ResourcesSection            Section = "resources"
+	DependenciesSection         Section = "dependencies"
 	ExtensionsSection           Section = "extensions"
 	ParametersSection           Section = "parameters"
+	ParameterFilesSection       Section = "parameter-files"
 	UserDefinedDataTypesSection Section = "uddts"
 	UserDefinedFunctionsSection Section = "udfs"
 	VariablesSection            Section = "variables"
@@ -371,8 +378,10 @@ var allSections = []Section{
 	UsageSection,
 	ModulesSection,
 	ResourcesSection,
+	DependenciesSection,
 	ExtensionsSection,
 	ParametersSection,
+	ParameterFilesSection,
 	UserDefinedDataTypesSection,
 	UserDefinedFunctionsSection,
 	VariablesSection,
